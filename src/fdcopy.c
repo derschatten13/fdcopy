@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.10"
+#define VERSION "2.11"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -527,9 +527,9 @@ static DWORD WINAPI clock_run(LPVOID x)
             pc = sec * 100 / clock_est; if (pc > 99) pc = 99;
             for (k = 0; k < BAR; k++) bar[k] = k < pc * BAR / 100 ? '#' : '.';
             bar[BAR] = 0;
-            if (sec < clock_est) printf("\r  Formatting [%s] ~%ld%%  about %ld:%02ld left ", bar, pc,
+            if (sec < clock_est) printf("\r  Formatting [%s] %ld%%  about %ld:%02ld left ", bar, pc,
                                         (clock_est - sec) / 60, (clock_est - sec) % 60);
-            else printf("\r  Formatting [%s] ~%ld%%  finishing, %ld:%02ld so far ", bar, pc, sec / 60, sec % 60);
+            else printf("\r  Formatting [%s] %ld%%  finishing, %ld:%02ld so far ", bar, pc, sec / 60, sec % 60);
             fflush(stdout);
             for (k = 0; k < 5 && clock_on; k++) Sleep(50);
             continue;
