@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.7"
+#define VERSION "2.8"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -93,8 +93,9 @@ static int turbo_on; static void drive_verify(int on);
 static void finish(int rc)
 { if (drv_ok) { close_channel(); if (!turbo_on) drive_verify(1); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
 
+static void clock_stop(void);
 static void die(const char *f, ...)
-{ va_list a; fflush(stdout); fprintf(stderr, "\nERROR: ");
+{ va_list a; clock_stop(); fflush(stdout); fprintf(stderr, "\nERROR: ");
   va_start(a, f); vfprintf(stderr, f, a); va_end(a); fprintf(stderr, "\n");
   if (ntrace && !stop) show_trace();
   finish(2); }
@@ -406,18 +407,21 @@ static void show(const Part *p, int n)
     fflush(stdout);
 }
 
+#define BAR 25
 static DWORD t0, tlast;
 static void progress(const char *what, int nr, long i, long n)     /* i = blocks done */
 {
-    DWORD now = GetTickCount(); long rest;
+    DWORD now = GetTickCount(); long rest; char bar[BAR + 1]; int k;
     if (no_progress) return;
     if (!i) { t0 = now; tlast = now; return; }
     if (now - tlast < 500 && i != n) return;
     tlast = now;
     rest = (long)((double)(now - t0) / i * (n - i) / 1000);
-    printf("\r  Partition %d %s: %ld/%ld  %3ld%%  ETA %ld:%02ld   ",
-           nr, what, i, n, i * 100 / n, rest / 60, rest % 60);
-    if (i == n) printf("\r  Partition %d %s: %ld blocks in %ld:%02ld                    \n",
+    for (k = 0; k < BAR; k++) bar[k] = k < i * BAR / n ? '#' : '.';
+    bar[BAR] = 0;
+    printf("\r  Partition %d %s [%s] %3ld%%  %ld/%ld  ETA %ld:%02ld ",
+           nr, what, bar, i * 100 / n, i, n, rest / 60, rest % 60);
+    if (i == n) printf("\r%78s\r  Partition %d %s: %ld blocks in %ld:%02ld\n", "",
                        nr, what, n, (long)(now - t0) / 60000, (long)(now - t0) / 1000 % 60);
     fflush(stdout);
 }
@@ -503,6 +507,44 @@ static int same_layout(const Part *a, int na, const Part *b, int nb)
         if (k == nb || b[k].type != a[i].type || b[k].size != a[i].size) return 0;
     }
     return 1;
+}
+
+/* The drive does not answer while it is formatting, so there is no real progress to show. A
+ * second thread displays the elapsed time and a moving mark, as the DLL call may block. */
+static volatile int clock_on, clock_busy; static DWORD clock_t0;
+static DWORD WINAPI clock_run(LPVOID x)
+{
+    char bar[BAR + 1]; int k, n = 0, pos; long sec;
+    (void)x;
+    while (clock_on) {
+        pos = n++ % (2 * (BAR - 3)); if (pos > BAR - 3) pos = 2 * (BAR - 3) - pos;
+        for (k = 0; k < BAR; k++) bar[k] = k >= pos && k < pos + 3 ? '#' : '.';
+        bar[BAR] = 0; sec = (long)(GetTickCount() - clock_t0) / 1000;
+        printf("\r  Drive is working [%s] %ld:%02ld ", bar, sec / 60, sec % 60); fflush(stdout);
+        for (k = 0; k < 5 && clock_on; k++) Sleep(50);
+    }
+    printf("\r%60s\r", ""); fflush(stdout);
+    clock_busy = 0;
+    return 0;
+}
+static void clock_start(void)
+{
+    clock_t0 = GetTickCount();
+    if (no_progress) return;
+    clock_on = clock_busy = 1;
+    CreateThread(NULL, 0, clock_run, NULL, 0, NULL);
+}
+static void clock_stop(void)
+{ int k; clock_on = 0; for (k = 0; k < 100 && clock_busy; k++) Sleep(10); }
+
+static void long_command(const u8 *cmd, int n, const char *what);
+/* Format with time display; returns after the drive has reported success */
+static void format_command(const u8 *cmd, int len)
+{
+    long sec;
+    clock_start(); long_command(cmd, len, "Formatting"); clock_stop();
+    sec = (long)(GetTickCount() - clock_t0) / 1000;
+    printf("Formatting took %ld:%02ld.\n", sec / 60, sec % 60); fflush(stdout);
 }
 
 /* The drive may be busy for minutes: keep asking for up to 15 minutes */
@@ -944,7 +986,7 @@ static void format_disk(const Part *p, int n, const Fmt *m)
     const char *code = format_code(p, n, m, &exact);
     printf("Formatting (%s), this takes a few minutes ...\n", code); fflush(stdout);
     len = new_command(c, 0, m ? p[0].name : (const u8 *)"FDCOPY", code);
-    long_command(c, len, "Formatting");
+    format_command(c, len);
     k = disk(&f81, dk, &nd, 0);
     if (m ? (f81 || k != m->kind) : !f81)
         die("After formatting, the disk does not have the required format.\n"

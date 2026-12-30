@@ -61,7 +61,7 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | `-V`, `--version` | Version anzeigen |
 | `-@`, `--adapter=plugin:bus` | OpenCBM-Plugin und Bus auswählen |
 | `-q`, `--quiet` | nur Fehler anzeigen |
-| `-n`, `--no-progress` | keine Fortschrittsanzeige |
+| `-n`, `--no-progress` | kein Fortschrittsbalken, keine Uhr beim Formatieren |
 | `-i`, `--info` | Inhalt eines Images oder Partitionen einer Diskette anzeigen |
 | `-c`, `--check` | Diskette mit Image vergleichen |
 | `-S`, `--speed-test` | Schnelllader testen, ohne den Disketteninhalt anzurühren |

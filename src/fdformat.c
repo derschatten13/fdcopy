@@ -100,7 +100,7 @@ int main(int argc, char **argv)
     if (!confirm_ok()) { printf("Aborted, nothing changed.\n"); finish(1); }
     printf("Formatting as %s (%s), this takes a few minutes ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);
     len = new_command(cmd, 0, (const u8 *)name, TYPES[type].name);
-    long_command(cmd, len, "Formatting");
+    format_command(cmd, len);
     k = disk(&f81, p, &n, 0);
     show(p, n);
     ok = k == TYPES[type].kind && f81 == TYPES[type].is1581 && n == TYPES[type].parts;

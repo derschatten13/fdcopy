@@ -59,7 +59,7 @@ One of `SOURCE` and `TARGET` is an image file, the other one is a device number 
 | `-V`, `--version` | show the version |
 | `-@`, `--adapter=plugin:bus` | OpenCBM plugin and bus to use |
 | `-q`, `--quiet` | errors only |
-| `-n`, `--no-progress` | no progress display |
+| `-n`, `--no-progress` | no progress bar and no clock while formatting |
 | `-i`, `--info` | show the contents of an image or the partitions of a disk |
 | `-c`, `--check` | compare a disk with an image |
 | `-S`, `--speed-test` | test the fast loader without touching the disk contents |
