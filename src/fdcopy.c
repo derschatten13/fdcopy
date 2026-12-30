@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.5"
+#define VERSION "2.6"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -173,11 +173,23 @@ static int ok_status(void)        /* codes below 20 are not errors */
     return 0;
 }
 
-/* Drain the status channel until a readable message arrives */
+/* Get back to a readable status. After the reply to G-P or M-R, a drive may keep sending the
+ * last byte of that reply (shifted by one bit each time, finally only zeros) instead of its
+ * status. A harmless command makes it prepare a new status message: B-P if one of our direct
+ * access channels is open, because I would close them, otherwise I. */
+static int table_channels;
 static int drain(void)
 {
-    int i, c = -1;
-    for (i = 0; i < 12; i++) { if (i) Sleep(i < 4 ? 50 : 500); if ((c = status()) >= 0) return 0; }
+    char k[16]; int i, n, c = -1;
+    for (i = 0; i < 12; i++) {
+        if (i) Sleep(i < 4 ? 50 : 500);
+        if ((c = status()) >= 0) return 0;
+        if (c == GARBLED && i) {
+            n = chan_open ? sprintf(k, "B-P %d 0", CHANNEL)
+              : table_channels ? sprintf(k, "B-P %d 0", table_channels) : sprintf(k, "I");
+            send_data(15, k, n);
+        }
+    }
     return c;
 }
 
@@ -487,6 +499,7 @@ static void long_command(const u8 *cmd, int n, const char *what)
     MUST(send_data(15, cmd, n));
     for (;;) {
         rc = ok_status();
+        if (rc == GARBLED) rc = drain();        /* it answers, so it is no longer busy */
         if (rc == 0) return;
         if (rc <= -120) die("%s: %s", what, err);
         if (stop) die("%s: aborted. The disk is incompletely formatted.", what);
@@ -530,7 +543,7 @@ static void mem_read(int adr, u8 *d, int n)
 static int tbuf = -1;
 
 static void table_close(void)
-{ int i; if (tbuf >= 0) for (i = 0; i < 4; i++) p_close(drv, dev, (u8)(TCH + i)); tbuf = -1; }
+{ int i; if (tbuf >= 0) for (i = 0; i < 4; i++) p_close(drv, dev, (u8)(TCH + i)); tbuf = -1; table_channels = 0; }
 
 static void table_open(void)
 {
@@ -538,10 +551,12 @@ static void table_open(void)
     int b, i, rc = -1, retry; char nm[8]; u8 pat[16], got[16];
     for (retry = 0; rc && retry < 2; retry++) {
         if (retry) {                  /* leftovers of earlier runs: reset the DOS */
+            table_channels = 0;
             MUST(send_data(15, "UI", 2)); Sleep(2000); MUST(drain());
             if (cur_sel) MUST(command("CP%d", cur_sel));
             MUST(command("I"));
         }
+        table_channels = TCH;
         for (b = 0; b < 4 && rc; b++) {
             for (i = 0, rc = 0; i < 4 && !rc; i++) {
                 sprintf(nm, "#%d", base[b] + i);
@@ -738,7 +753,7 @@ static void turbo_end(int t, int s)
     if (st > 1) die("Fast loader: cache not written, drive error $%02X", st);
     MUST(drain());
     for (i = 0; i < 8; i += 2) mem_write(0x2800 + 2 * tbuf + i, turbo_hdr + i, 2);
-    tbuf = -1;
+    tbuf = -1; table_channels = 0;
     i = command("I"); if (i < 0 && i > -120) die("%s", err);   /* releases the channels */
 }
 
@@ -893,7 +908,7 @@ static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
         free(use);
         if (i == n - 1) break;              /* at the end, show the result first */
         mem_write(0x2800 + 2 * tbuf, hdr, 2);
-        tbuf = -1; MUST(command("I"));
+        tbuf = -1; table_channels = 0; MUST(command("I"));
     }
     if (wrong) printf("ERROR: %ld blocks containing data differ!\n", wrong);
     else if (other) printf("All blocks containing data are identical (%ld empty free blocks have different filler).\n", other);
@@ -903,7 +918,7 @@ static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
     CreateThread(NULL, 0, guard, NULL, 0, NULL);
     /* Do not close the channels one by one (this hung on a real FD-4000): I releases them */
     mem_write(0x2800 + 2 * tbuf, hdr, 2);
-    tbuf = -1;
+    tbuf = -1; table_channels = 0;
     MUST(command("I"));
     return wrong;
 }

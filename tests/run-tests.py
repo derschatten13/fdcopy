@@ -101,6 +101,27 @@ def main():
         put(good)
         rc, out = run("-d", img, "8", FAKE_NOTREADY=2)
         report("drive that is not ready is not reformatted", rc == 0 and "FORMATTED" not in out)
+        # status channel behaviour of a real FD-2000
+        rc, out = run("-i", "8", FAKE_STUCK=1)
+        report("stuck status: info", rc == 0 and "Native" in out)
+        rc, out = run("-S", "8", FAKE_STUCK=1)
+        report("stuck status: speed test", rc == 0)
+        for name in ("native.d2m", "mixed.d4m"):
+            data = open(os.path.join(tmp, name), "rb").read()
+            sysoff = FORMATS[name[-3:]][1]
+            put(bytes(len(data)))
+            rc, out = run(os.path.join(tmp, name), "8", FAKE_STUCK=1)
+            report("stuck status: format, write and verify " + name,
+                   rc == 0 and "Verify OK" in out and open(disk, "rb").read()[:sysoff] == data[:sysoff])
+            back = os.path.join(tmp, "stuck." + name[-3:])
+            rc, out = run("8", back, FAKE_STUCK=1)
+            report("stuck status: read " + name, rc == 0 and open(back, "rb").read()[:sysoff] == data[:sysoff])
+        put(bytes(1658880))
+        rc, out = run("-t", "hdn", "8", "test", prog=fmt, FAKE_STUCK=1)
+        report("stuck status: fdformat", rc == 0)
+        rc, out = run("-t", "original", "-N", "-p", "1", os.path.join(tmp, "native.d2m"), "8", FAKE_STUCK=1)
+        report("stuck status: transfer original", rc == 0)
+        put(good)
         rc, out = run(img, "8", FAKE_WP=1)
         report("write protect is reported", rc == 2 and "write protected" in out)
         d81 = os.path.join(tmp, "x.d81")

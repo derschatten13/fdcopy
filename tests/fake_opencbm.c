@@ -1,6 +1,8 @@
 /* Simulated CMD FD drive behind the OpenCBM API, for testing fdcopy without hardware.
  * FAKE_IMG names the "disk" (a raw image file). Other FAKE_* variables inject faults:
  * FAKE_WP write protect, FAKE_BAD=n unreadable block, FAKE_TERR=n corrupt every n-th packet,
+ * FAKE_STUCK like a real FD-2000: after a G-P or M-R reply the status is garbage until a command
+ * that sets a new status (not M-W, M-E or M-R) arrives,
  * FAKE_NOTREADY=n drive not ready for n commands, FAKE_GARBLE=n garbled status replies ... */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +33,7 @@ void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0;long
  default:fprintf(stderr,"Opcode %02X bei %04X\n",m[pc-1],pc-1);abort();}}}
 #define buf (mem+0x300+cb[S]*256)
 static void load(void){if(sys)memcpy(cache,img+sys+0x800,1024);}
-static int tm_,tn,ton,tor;static unsigned char tb[1100],to[2000];static int nr_;static int isfmt(void){return !sys||!memcmp(img+sys+0x5F0,"CMD FD SERIES",13);}
+static int tm_,tn,ton,tor;static unsigned char tb[1100],to[2000];static int nr_;static int stuck,stv,reply;static int isfmt(void){return !sys||!memcmp(img+sys+0x5F0,"CMD FD SERIES",13);}
 static void ent(int nr,int t,const char*nm,long st,long sz){unsigned char*e=img+sys+0x800+32*nr;memset(e+2,0,30);e[2]=t;memset(e+5,0xa0,16);memcpy(e+5,nm,strlen(nm)>16?16:strlen(nm));e[21]=st>>16;e[22]=st>>8;e[23]=st;e[29]=sz>>16;e[30]=sz>>8;e[31]=sz;}
 static void st(const char*s){olen=sprintf((char*)out,"%s\r",s);}
 static unsigned char*e(int p){return cache+32*p;}
@@ -62,7 +64,7 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
  if(!memcmp(b,"M-E",3)&&mem[0x3800]==0x78){tm_=1;tn=0;ton=tor=0;return l;}
  if(!memcmp(b,"M-E",3)){int j=mem[0x31]-0x28,i,k,x=0;long blk=(long)mem[0x3b00]<<16|mem[0x3b01]<<8|mem[0x3b02];extern void run6502(unsigned char*,int);
   mem[0x3b04]=0;if(mem[0x3800]!=0xD8)abort();G_img=img;G_len=len;run6502(mem,0x3800);st("00, OK,00,00");return l;}
- if(!memcmp(b,"M-R",3)){int a=(unsigned char)b[3]|(unsigned char)b[4]<<8;olen=(unsigned char)b[5];memcpy(out,mem+a,olen);out[olen++]=13;return l;}
+ if(!memcmp(b,"M-R",3)){stuck=0;reply=1;int a=(unsigned char)b[3]|(unsigned char)b[4]<<8;olen=(unsigned char)b[5];memcpy(out,mem+a,olen);out[olen++]=13;return l;}
  if(*b=='N'){char w[80]={0},*q,nm[20]={0};int nr=atoi(b+1),i;long full=sys/512;memcpy(w,b,l);if(nr==0)nr=cur;
   if(wp){st("26,WRITE PROTECT ON,00,00");return l;}
   q=strchr(w,':');sscanf(q+1,"%16[^,]",nm);q=strrchr(w,',');busy=g("FAKE_BUSY");
@@ -73,8 +75,8 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
   for(i=0;i<4;i++){img[sys+0x800+i*256]=i<3;img[sys+0x801+i*256]=i<3?i+1:255;}
   if(q[3]=='8')for(i=0;i<full/1600;i++)ent(i+1,4,nm,i*1600,1600);else ent(1,1,nm,0,full/128*128);
   load();cur=1;st("00, OK,00,00");return l;}
- memcpy(z,b,l<63?l:63);
- if(!memcmp(z,"G-P",3)){int q=(unsigned char)z[3];if(q==255)q=sys?cur:0;olen=31;memset(out,0,31);
+ memcpy(z,b,l<63?l:63);if(stuck&&memcmp(z,"M-",2)&&memcmp(z,"G-P",3))stuck=0;
+ if(!memcmp(z,"G-P",3)){stuck=0;reply=1;int q=(unsigned char)z[3];if(q==255)q=sys?cur:0;olen=31;memset(out,0,31);
   if(sys){memcpy(out+3,e(q)+5,16);out[0]=e(q)[2];out[2]=q;memcpy(out+19,e(q)+21,3);memcpy(out+27,e(q)+29,3);}
   out[1]=(!isfmt()||nr_)?0x80:0xE0|(sys==0x320000?4:sys==0x190000?2:1)|(sys?0:0x10);out[30]=13;return l;}
  if(sscanf(z,"CP%d",&p)==1){char m[64];if(!e(p)[2]){st("77,SELECTED PARTITION ILLEGAL,00,00");return l;}cur=p;sprintf(m,"02,PARTITION SELECTED,%02d,00",p);st(m);return l;}
@@ -89,7 +91,7 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
   else{if(wp){st("26,WRITE PROTECT ON,00,00");return l;}memcpy(img+a,buf,256);if(corrupt&&++n==corrupt)img[a]^=1;}
   st("00, OK,00,00");return l;}
  st("30,SYNTAX ERROR,00,00");return l;}
-int cbm_raw_read(void*h,void*b,size_t l){if(tlk!=15){int S=tlk;size_t i;if(trunc_&&++n%trunc_==0)return 100;for(i=0;i<l;i++)((char*)b)[i]=buf[cp_[S]++&255];return l;}
+int cbm_raw_read(void*h,void*b,size_t l){if(tlk==15&&stuck){*(unsigned char*)b=stv;stv=stv<<1&255;return 1;}if(tlk==15&&reply){reply=0;if(g("FAKE_STUCK")){stuck=1;stv=0x1A;}}if(tlk!=15){int S=tlk;size_t i;if(trunc_&&++n%trunc_==0)return 100;for(i=0;i<l;i++)((char*)b)[i]=buf[cp_[S]++&255];return l;}
  if(busy){busy--;return -1;}
  {static int q;int k,G=g("FAKE_GARBLE");static int zz,yy;int Z=g("FAKE_ZERO");if(Z&&!yy&&++zz%Z==0){yy=2;}if(yy){if(--yy)return 0;}if(G&&++q%G==0){*(char*)b=0x1A;return 1;}
   k=olen<(int)l?olen:(int)l;memcpy(b,out,k);if(g("FAKE_EDGE")&&olen==(int)l){out[0]=0x1A;olen=1;return k;}st("00, OK,00,00");return k;}}
