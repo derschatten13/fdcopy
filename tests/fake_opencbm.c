@@ -15,7 +15,7 @@ static int cb[16], cp_[16], cpart[16], used[31], sticky, busy, nojob;
 static unsigned char*G_img;static long G_len;
 static long addr(int,int,int);static int cur;static int cpart[16];static unsigned char*img;
 static void jobs(unsigned char*m){int j;for(j=0;j<31;j++)if(m[0x28+j]&0x80){if(m[0x28+j]==0x80){long a;cpart[0]=cur;a=addr(0,m[0x2800+2*j],m[0x2801+2*j]);if(a<0)m[0x28+j]=0x0A;else{memcpy(m+0x300+j*256,img+a,256);m[0x28+j]=0;}continue;}long blk=(long)m[0x2800+2*j]<<16|m[0x2801+2*j]<<8|m[0x2840+j],A=m[0x2860+j]<<8|m[0x2880+j],z=m[0x28A0+j]*512;
- if(m[0x28+j]!=0xEC||(blk&1)||blk*512+z>G_len){m[0x28+j]=0x0A;continue;}memcpy(m+A,G_img+blk*512,z);m[0x28+j]=0;}}
+ if((m[0x28+j]&0xFD)!=0xEC||(blk&1)||z%1024||blk*512+z>G_len){m[0x28+j]=0x0A;continue;}if(getenv("FAKE_NOJOB")){m[0x28+j]=4;continue;}if(m[0x28+j]==0xEE)memcpy(G_img+blk*512,m+A,z);else memcpy(m+A,G_img+blk*512,z);m[0x28+j]=0;}}
 void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0,rs[8],rp=0;long st_=0;
 #define NZ(v) (z=!((v)&255),n=((v)>>7)&1)
 #define W (m[pc]|m[pc+1]<<8)

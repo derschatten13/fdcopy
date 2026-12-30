@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.14"
+#define VERSION "2.15"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -102,11 +102,11 @@ static int turbo_on; static void drive_verify(int on);
 static void finish(int rc)
 { cursor(1); if (drv_ok) { close_channel(); if (!turbo_on) drive_verify(1); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
 
-static void clock_stop(void);
+static void clock_stop(void); static volatile DWORD step_end;
 static void die(const char *f, ...)
 { va_list a; clock_stop(); fflush(stdout); fprintf(stderr, "\nERROR: ");
   va_start(a, f); vfprintf(stderr, f, a); va_end(a); fprintf(stderr, "\n");
-  if (ntrace && !stop) show_trace();
+  if (ntrace && (!stop || step_end)) show_trace();
   finish(2); }
 
 #define MUST(x) do { if ((x) < 0) die("%s", err); } while (0)
@@ -664,10 +664,38 @@ static void table_open(void)
     MUST(drain());
 }
 
+/* Creating partitions is not proven on all drives: name each step and give up when one takes too
+ * long, even if a DLL call blocks. */
+static const char *volatile step_name; static int step_dog;
+static DWORD WINAPI step_watch(LPVOID x)
+{
+    (void)x;
+    for (;;) {
+        Sleep(500);
+        if (step_end && (int)(GetTickCount() - step_end) > 0) {
+            fflush(stdout);
+            fprintf(stderr, "\nERROR: No progress while %s.\n"
+                    "Please remove the disk and power-cycle the drive.\n", step_name);
+            show_trace(); fflush(stderr); cursor(1); ExitProcess(4);
+        }
+    }
+    return 0;
+}
+static void step(const char *name, int seconds)     /* NULL = finished */
+{
+    step_end = 0;
+    if (!name) return;
+    if (!step_dog) { step_dog = 1; CreateThread(NULL, 0, step_watch, NULL, 0, NULL); }
+    step_name = name; printf("  %s ...\n", name); fflush(stdout);
+    step_end = (GetTickCount() + seconds * 1000u) | 1;
+}
+
+static void upload(int adr, const u8 *code, int len);
 /* Read ($EC) or write ($EE) 1 KB of system blocks */
 static void sys_job(int write, long block, u8 *d)
 {
-    u8 h[2], v; int i; DWORD start;
+    u8 c[] = { 0xD8, 0x58, 0xA2, 0, 0xA9, 0, 0x95, 0x28, 0xB5, 0x28, 0x30, 0xFC, 0x8D, 0x00, 0x3E, 0x60 };
+    u8 h[2], v; int i;
     if (write) for (i = 0; i < 4; i++) {
         MUST(command("B-P %d 0", TCH + i)); MUST(send_data(TCH + i, d + i * 256, 256));
     }
@@ -676,10 +704,13 @@ static void sys_job(int write, long block, u8 *d)
     v = (u8)((0x300 + tbuf * 256) >> 8);        mem_write(0x2860 + tbuf, &v, 1);
     v = 0;                                      mem_write(0x2880 + tbuf, &v, 1);
     v = 2;                                      mem_write(0x28A0 + tbuf, &v, 1);
-    v = write ? 0xEE : 0xEC;                    mem_write(0x0028 + tbuf, &v, 1);
-    start = GetTickCount();
-    do { Sleep(50); mem_read(0x28 + tbuf, &v, 1);
-         if (GetTickCount() - start > 30000) die("System area: drive does not respond"); } while (v & 0x80);
+    /* Let the drive itself start the job and wait for it, without any bus traffic meanwhile:
+     *   cld; cli; ldx #tbuf; lda #job; sta $28,x; wait: lda $28,x; bmi wait; sta $3e00; rts */
+    c[3] = (u8)tbuf; c[5] = write ? 0xEE : 0xEC;
+    upload(0x3800, c, sizeof c);
+    MUST(send_data(15, "M-E\x00\x38", 5));
+    MUST(drain());
+    mem_read(0x3E00, &v, 1);
     if (v > 1) die("System area (%s): drive error $%02X", write ? "writing" : "reading", v);
     if (!write) for (i = 0; i < 4; i++) {
         MUST(command("B-P %d 0", TCH + i));
@@ -692,16 +723,21 @@ static void sys_check(long sys, u8 *a);
 static void write_table(const Part *p, int n, long sysoff)
 {
     u8 a[1024], b[1024], full[0x1000]; long sys = sysoff / 512; int i;
+    step("reserving buffers and reading the system area", 90);
     sys_check(sys, a);
     memset(full, 0, sizeof full); build_system(full, sysoff, p, n);
     for (i = 1; i < 32; i++) {                  /* leave entry 0 and the links unchanged */
         u8 *e = a + i * 32, *f = full + 0x800 + i * 32;
         memcpy(e + (i % 8 ? 0 : 2), f + (i % 8 ? 0 : 2), i % 8 ? 32 : 30);
     }
+    step("writing the partition table", 60);
     sys_job(1, sys + 4, a);
+    step("reading the partition table back", 60);
     sys_job(0, sys + 4, b);
     if (memcmp(a, b, sizeof a)) { table_close(); die("Partition table was not written correctly"); }
+    step("releasing the buffers", 60);
     table_close(); MUST(drain());
+    step(NULL, 0);
 }
 
 /* Reserve buffers and prove that system blocks are addressed correctly.
@@ -1012,7 +1048,7 @@ static const char *format_code(const Part *p, int n, const Fmt *m, int *exact)
 
 static void format_disk(const Part *p, int n, const Fmt *m)
 {
-    Part dk[32]; int nd, f81, k, i, len, exact, tries; u8 c[64]; char line[16];
+    Part dk[32]; int nd, f81, k, i, len, exact, tries; u8 c[64]; static char line[48];
     const char *code = format_code(p, n, m, &exact);
     printf("Formatting (%s) ...\n", code); fflush(stdout);
     len = new_command(c, 0, m ? p[0].name : (const u8 *)"FDCOPY", code);
@@ -1027,7 +1063,9 @@ static void format_disk(const Part *p, int n, const Fmt *m)
     fflush(stdout);
     write_table(p, n, m->sysoff);
     for (tries = 0; ; tries++) {
+        step("checking the new partitions", 90);
         disk(&f81, dk, &nd, 1);
+        step(NULL, 0);
         if (nd == n && same_layout(p, n, dk, nd)) break;
         if (tries == 3 || stop) die("The drive does not accept the new partition table");
         printf("Please remove the disk, reinsert it and press Enter: "); fflush(stdout);
@@ -1035,7 +1073,10 @@ static void format_disk(const Part *p, int n, const Fmt *m)
     }
     for (i = 0; i < n; i++) {     /* empty directory, so that the drive accepts the partition */
         len = new_command(c, p[i].nr, p[i].name, NULL);
+        sprintf(line, "preparing partition %d (%s)", p[i].nr, tname(p[i].type));
+        step(line, 240);
         long_command(c, len, "Preparing partition");
+        step(NULL, 0);
     }
     printf("Partitions created.\n");
 }
