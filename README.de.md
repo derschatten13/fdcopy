@@ -145,6 +145,7 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | Übertragung | rund 0,7 KB/s | rund 7 KB/s |
 | Schreiben | 76 min (12800 Blöcke) | 11:14 (12800 Blöcke) |
 | Vergleichen | 78 min | 2:59 |
+| Einlesen | nicht gemessen | 9:04 (12800 Blöcke) |
 
 An einer FD-2000 wurde eine komplette HD-Diskette (6400 Blöcke) mit Version 2.7 in 5:59 geschrieben und in 1:54 geprüft; das Einlesen dauerte mit Version 2.8 5:04, das Formatieren 1:25 (1581-Format auf DD-Diskette: 1:22). An einer FD-4000 dauerte das Formatieren 1:26 (HD), 1:25 (ED) und 1:39 (1581-Format).
 Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft (beide) und in 2:40 eingelesen (FD-2000).
@@ -155,7 +156,7 @@ Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft 
 |---|---|---|---|
 | Schnelllader (`--speed-test`) | ja | ja | ja |
 | Schreiben und Prüfen, eine Native-Partition | ja (ED) | ja (HD) | ja |
-| Diskette als Image einlesen | noch nicht bestätigt | ja (HD), identisch mit dem Original-Image | ja |
+| Diskette als Image einlesen | ja (ED), identisch mit dem Original-Image | ja (HD), identisch mit dem Original-Image | ja |
 | Automatisches Formatieren | ja (ED) | ja (HD) | ja |
 | `fdformat` | ja (HD, ED, 1581-Format) | ja (HD, 1581-Format) | ja |
 | `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |

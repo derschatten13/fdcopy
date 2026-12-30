@@ -142,6 +142,7 @@ Measured on an FD-4000 with an ED disk:
 | Transfer rate | about 0.7 KB/s | about 7 KB/s |
 | Write | 76 min (12800 blocks) | 11:14 (12800 blocks) |
 | Compare | 78 min | 2:59 |
+| Read | not measured | 9:04 (12800 blocks) |
 
 On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7; reading it took 5:04 with version 2.8, formatting 1:25 (1581 format on a DD disk: 1:22). On an FD-4000, formatting took 1:26 (HD), 1:25 (ED) and 1:39 (1581 format).
 A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) and read in 2:40 (FD-2000).
@@ -152,7 +153,7 @@ A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) an
 |---|---|---|---|
 | Fast loader (`--speed-test`) | yes | yes | yes |
 | Write and verify, one Native partition | yes (ED) | yes (HD) | yes |
-| Read a disk into an image | not yet confirmed | yes (HD), identical to the original image | yes |
+| Read a disk into an image | yes (ED), identical to the original image | yes (HD), identical to the original image | yes |
 | Automatic formatting | yes (ED) | yes (HD) | yes |
 | `fdformat` | yes (HD, ED, 1581 format) | yes (HD, 1581 format) | yes |
 | `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
