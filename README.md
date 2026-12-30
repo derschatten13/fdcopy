@@ -143,17 +143,19 @@ Measured on an FD-4000 with an ED disk:
 | Write | 76 min (12800 blocks) | about 11 min (10631 blocks) |
 | Compare | 78 min | about 7 min |
 
+On an FD-2000, writing and verifying a complete HD disk (6400 blocks) takes about 11 minutes.
+
 ## Status
 
-| Function | Real FD-4000 (DOS V1.40) | Simulation |
-|---|---|---|
-| Format and write an ED disk with one Native partition | yes | yes |
-| Fast loader (writing) and fast verify | yes | yes |
-| Reading a disk with the fast loader | not yet confirmed | yes |
-| DD, HD and 1581 disks, four 1581 partitions | not yet confirmed | yes |
-| Creating custom or mixed partition layouts | **expected to fail**, see below | yes |
-| FD-2000 | not yet confirmed (DOS V1.34 and V1.40 compared with the FD-4000: no relevant differences) | - |
-| `fdformat` | not yet confirmed (uses the same drive commands as fdcopy) | yes |
+| Function | Real FD-4000 (DOS V1.40) | Real FD-2000 | Simulation |
+|---|---|---|---|
+| Fast loader (`--speed-test`) | yes | yes | yes |
+| Write and verify, one Native partition | yes (ED) | yes (HD) | yes |
+| Read a disk into an image | not yet confirmed | yes (HD), identical to the original image | yes |
+| Automatic formatting | yes (ED) | not yet confirmed | yes |
+| `fdformat` | not yet confirmed | not yet confirmed | yes |
+| DD and 1581 disks, 1581 partitions | not yet confirmed | not yet confirmed | yes |
+| Creating custom or mixed partition layouts | **expected to fail**, see below | not yet confirmed | yes |
 
 Reports are welcome.
 

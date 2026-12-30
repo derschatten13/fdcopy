@@ -146,17 +146,19 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | Schreiben | 76 min (12800 Blöcke) | rund 11 min (10631 Blöcke) |
 | Vergleichen | 78 min | rund 7 min |
 
+An einer FD-2000 dauert eine komplette HD-Diskette (6400 Blöcke) mit Schreiben und Prüfen rund 11 Minuten.
+
 ## Stand
 
-| Funktion | Echte FD-4000 (DOS V1.40) | Simulation |
-|---|---|---|
-| ED-Diskette mit einer Native-Partition formatieren und schreiben | ja | ja |
-| Schnelllader (Schreiben) und schnelle Prüfung | ja | ja |
-| Diskette mit dem Schnelllader einlesen | noch nicht bestätigt | ja |
-| DD-, HD- und 1581-Disketten, vier 1581-Partitionen | noch nicht bestätigt | ja |
-| Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | ja |
-| FD-2000 | noch nicht bestätigt (DOS V1.34 und V1.40 mit der FD-4000 verglichen: keine relevanten Unterschiede) | - |
-| `fdformat` | noch nicht bestätigt (benutzt dieselben Laufwerksbefehle wie fdcopy) | ja |
+| Funktion | Echte FD-4000 (DOS V1.40) | Echte FD-2000 | Simulation |
+|---|---|---|---|
+| Schnelllader (`--speed-test`) | ja | ja | ja |
+| Schreiben und Prüfen, eine Native-Partition | ja (ED) | ja (HD) | ja |
+| Diskette als Image einlesen | noch nicht bestätigt | ja (HD), identisch mit dem Original-Image | ja |
+| Automatisches Formatieren | ja (ED) | noch nicht bestätigt | ja |
+| `fdformat` | noch nicht bestätigt | noch nicht bestätigt | ja |
+| DD- und 1581-Disketten, 1581-Partitionen | noch nicht bestätigt | noch nicht bestätigt | ja |
+| Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | noch nicht bestätigt | ja |
 
 Rückmeldungen sind willkommen.
 
