@@ -98,7 +98,7 @@ int main(int argc, char **argv)
                 "Nothing was changed. Use --force to format it anyway.", TYPES[type].name, kind_name(TYPES[type].kind), kind_name(k));
     }
     if (!confirm_ok()) { printf("Aborted, nothing changed.\n"); finish(1); }
-    printf("Formatting as %s (%s), this takes a few minutes ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);
+    printf("Formatting as %s (%s) ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);
     len = new_command(cmd, 0, (const u8 *)name, TYPES[type].name);
     format_command(cmd, len);
     k = disk(&f81, p, &n, 0);

@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.9"
+#define VERSION "2.10"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -512,7 +512,10 @@ static int same_layout(const Part *a, int na, const Part *b, int nb)
 /* The drive does not answer while it is formatting, so there is no real progress to show. A
  * second thread displays an estimate from the usual duration or, if that is unknown, the
  * elapsed time and a moving mark. It is a thread because the DLL call may block. */
-#define FORMAT_HD 85        /* seconds, measured on an FD-2000; DD and ED not measured yet */
+/* Seconds, measured: HD 85 (FD-2000) and 86 (FD-4000), ED 85, 1581 format 99.
+ * DD8 and DDN are assumed to take as long as the 1581 format. */
+#define FORMAT_FAST 85
+#define FORMAT_DD   99
 static volatile int clock_on, clock_busy; static long clock_est; static DWORD clock_t0;
 static DWORD WINAPI clock_run(LPVOID x)
 {
@@ -556,7 +559,8 @@ static void long_command(const u8 *cmd, int n, const char *what);
 static void format_command(const u8 *cmd, int len)
 {
     long sec;
-    clock_est = len > 4 && !memcmp(cmd + len - 4, ",HD", 3) ? FORMAT_HD : 0;
+    clock_est = len > 4 && (!memcmp(cmd + len - 4, ",HD", 3) || !memcmp(cmd + len - 4, ",ED", 3)) ? FORMAT_FAST
+              : len > 4 && (!memcmp(cmd + len - 4, ",DD", 3) || !memcmp(cmd + len - 3, ",81", 3)) ? FORMAT_DD : 0;
     clock_start(); long_command(cmd, len, "Formatting"); clock_stop();
     sec = (long)(GetTickCount() - clock_t0) / 1000;
     printf("Formatting took %ld:%02ld.\n", sec / 60, sec % 60); fflush(stdout);
@@ -999,7 +1003,7 @@ static void format_disk(const Part *p, int n, const Fmt *m)
 {
     Part dk[32]; int nd, f81, k, i, len, exact, tries; u8 c[64]; char line[16];
     const char *code = format_code(p, n, m, &exact);
-    printf("Formatting (%s), this takes a few minutes ...\n", code); fflush(stdout);
+    printf("Formatting (%s) ...\n", code); fflush(stdout);
     len = new_command(c, 0, m ? p[0].name : (const u8 *)"FDCOPY", code);
     format_command(c, len);
     k = disk(&f81, dk, &nd, 0);
