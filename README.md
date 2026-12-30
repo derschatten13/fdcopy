@@ -10,10 +10,11 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 - **Built-in fast loader**, about 7 KB/s over the serial cable. It runs in the drive's RAM and works with the
   stock ZoomFloppy firmware.
 - **Fast verify:** the drive calculates the checksums itself, so the data is not sent back over the cable.
-- Formats the disk automatically if its layout does not match the image.
+- Formats unformatted disks automatically.
+- Includes **`fdformat`** to format empty disks.
 
-> **Warning:** when writing, the disk is overwritten or formatted **without asking**. Use `--ask` to get a
-> confirmation prompt, and write-protect disks you care about.
+> **Warning:** when writing, a disk with a matching layout is overwritten **without asking**. Use `--ask` to get a
+> confirmation prompt, and write-protect disks you care about. `fdformat` erases the disk without asking.
 
 ## Requirements
 
@@ -24,8 +25,8 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 
 ## Installation
 
-Download [`bin/fdcopy.exe`](bin/fdcopy.exe) and copy it anywhere, for example to `C:\Program Files\opencbm`.
-The program is not signed, so Windows may show a warning at the first start.
+Download [`bin/fdcopy.exe`](bin/fdcopy.exe) and [`bin/fdformat.exe`](bin/fdformat.exe) and copy them anywhere, for example to `C:\Program Files\opencbm`.
+The programs are not signed, so Windows may show a warning at the first start.
 
 Test the connection. This does not write any data to the disk (12 is the device number of the drive):
 
@@ -65,7 +66,7 @@ One of `SOURCE` and `TARGET` is an image file, the other one is a device number 
 | `-t`, `--transfer=MODE` | `auto` (default, same as `serial2`), `serial2`/`s2` (fast loader), `original` (slow, standard protocol) |
 | `-r`, `--retry-count=COUNT` | number of retries (default 3) |
 | `-b`, `--bam-only` | write allocated blocks only, see below |
-| `-f`, `--format` | always format before writing |
+| `-f`, `--format` | always format before writing, without asking and without checking the disk type |
 | `-N`, `--no-verify` | do not verify after writing |
 | `-a`, `--ask` | ask before writing |
 | `-d`, `--dry-run` | check everything, but do not write |
@@ -82,16 +83,50 @@ Note that `-d` and `-i` have a different meaning than in `d64copy`.
 | Disk | Action |
 |---|---|
 | unformatted | formatted, then written |
-| partitions differ from the image (number, type or size) | formatted, then written |
+| formatted as another type (e.g. an ED disk for a `.d81` image) | refused, nothing is changed |
+| right type, but other partitions than the image (number, type or size) | **asks**, then formats and writes |
 | partitions match the image | written directly |
 
+The type of an unformatted disk cannot be detected. Always insert the right one: DD for `.d1m` and `.d81`, HD for
+`.d2m`, ED for `.d4m`.
+
 Only the layout matters, not the files on the disk. With `-p`, the disk is never formatted.
+
+### Writing D81 images to partitions
+
+HD and ED disks can hold two or four D81 images, one per 1581 partition. The other partitions stay unchanged:
+
+```
+fdformat -t ed8 12 "GAMES,01"
+fdcopy -P 1 first.d81 12
+fdcopy -P 2 second.d81 12
+```
 
 ### BAM-only copy
 
 `-b` skips blocks that are marked free and saves time on images that are not full. **Do not use it for disks that
 keep data outside the directory.** Check first: `fdcopy -i` must report
 `0 blocks marked free still contain data` for every partition.
+
+## fdformat
+
+```
+fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
+```
+
+| Type | Disk | Result |
+|---|---|---|
+| `81` | DD | true 1581 disk without partitions |
+| `DD8` / `DDN` | DD | CMD 800K, one 1581 partition / one Native partition |
+| `HD8` / `HDN` | HD | CMD 1.6M, two 1581 partitions / one Native partition |
+| `ED8` / `EDN` | ED | CMD 3.2M, four 1581 partitions / one Native partition (FD-4000 only) |
+
+Example: `fdformat -t hdn 12 "MY DISK,01"`
+
+All data on the disk is erased. If the disk is already formatted as another type (DD, HD, ED), fdformat refuses to
+format it unless `--force` is given. `--ask` asks before formatting. For other partition layouts use the CMD FD-TOOLS.
+
+`cbmformat` and `cbmforng` from OpenCBM are for the 1541 only and must not be used with FD drives.
 
 ### Exit codes
 
@@ -117,7 +152,8 @@ Measured on an FD-4000 with an ED disk:
 | Reading a disk with the fast loader | not yet confirmed | yes |
 | DD, HD and 1581 disks, four 1581 partitions | not yet confirmed | yes |
 | Creating custom or mixed partition layouts | **expected to fail**, see below | yes |
-| FD-2000 | not yet confirmed | - |
+| FD-2000 | not yet confirmed (DOS V1.34 and V1.40 compared with the FD-4000: no relevant differences) | - |
+| `fdformat` | not yet confirmed (uses the same drive commands as fdcopy) | yes |
 
 Reports are welcome.
 
@@ -170,10 +206,11 @@ python3 tests/run-tests.py
 | Path | Contents |
 |---|---|
 | `src/fdcopy.c` | the program |
+| `src/fdformat.c` | fdformat, shares its drive functions with `fdcopy.c` |
 | `src/turbo.s` | fast loader, 65C02 code for the drive |
 | `src/turbo_inc.h` | assembled fast loader, generated by `src/mkturbo.py` |
 | `tests/` | simulated drive and tests |
-| `bin/fdcopy.exe` | ready-to-use Windows program |
+| `bin/` | ready-to-use Windows programs |
 
 ## License and credits
 

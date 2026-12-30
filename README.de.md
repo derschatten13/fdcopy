@@ -10,10 +10,12 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - **Eingebauter Schnelllader** mit rund 7 KB/s über das serielle Kabel. Er läuft im Speicher des Laufwerks und
   funktioniert mit der Original-Firmware des ZoomFloppy.
 - **Schnelle Prüfung:** Das Laufwerk berechnet die Prüfsummen selbst, die Daten müssen nicht zurück über das Kabel.
-- Formatiert die Diskette automatisch, wenn ihre Aufteilung nicht zum Image passt.
+- Formatiert unformatierte Disketten automatisch.
+- Enthält **`fdformat`** zum Formatieren leerer Disketten.
 
-> **Achtung:** Beim Schreiben wird die Diskette **ohne Rückfrage** überschrieben oder formatiert. Mit `--ask` fragt
-> das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern.
+> **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
+> `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
+> löscht die Diskette ohne Rückfrage.
 
 ## Voraussetzungen
 
@@ -25,8 +27,8 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 
 ## Installation
 
-[`bin/fdcopy.exe`](bin/fdcopy.exe) herunterladen und in einen beliebigen Ordner kopieren, zum Beispiel nach
-`C:\Program Files\opencbm`. Das Programm ist nicht signiert, deshalb kann Windows beim ersten Start warnen.
+[`bin/fdcopy.exe`](bin/fdcopy.exe) und [`bin/fdformat.exe`](bin/fdformat.exe) herunterladen und in einen beliebigen Ordner kopieren, zum Beispiel nach
+`C:\Program Files\opencbm`. Die Programme sind nicht signiert, deshalb kann Windows beim ersten Start warnen.
 
 Danach die Verbindung testen. Das schreibt keine Daten auf die Diskette (12 ist die Gerätenummer des Laufwerks):
 
@@ -66,7 +68,7 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | `-t`, `--transfer=MODE` | `auto` (Standard, wie `serial2`), `serial2`/`s2` (Schnelllader), `original` (langsames Standardprotokoll) |
 | `-r`, `--retry-count=COUNT` | Anzahl der Versuche (Standard 3) |
 | `-b`, `--bam-only` | nur belegte Blöcke schreiben, siehe unten |
-| `-f`, `--format` | vor dem Schreiben immer formatieren |
+| `-f`, `--format` | vor dem Schreiben immer formatieren, ohne Rückfrage und ohne Prüfung der Diskettensorte |
 | `-N`, `--no-verify` | nach dem Schreiben nicht prüfen |
 | `-a`, `--ask` | vor dem Schreiben nachfragen |
 | `-d`, `--dry-run` | alles prüfen, aber nichts schreiben |
@@ -83,16 +85,51 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | Diskette | Was passiert |
 |---|---|
 | unformatiert | wird formatiert, dann beschrieben |
-| andere Partitionen als im Image (Nummer, Typ oder Größe) | wird formatiert, dann beschrieben |
+| als andere Sorte formatiert (z. B. ED-Diskette bei einem `.d81`) | Abbruch, nichts wird verändert |
+| richtige Sorte, aber andere Partitionen als im Image (Nummer, Typ oder Größe) | **fragt nach**, formatiert und schreibt dann |
 | gleiche Partitionen wie im Image | wird direkt beschrieben |
 
+Bei einer unformatierten Diskette lässt sich die Sorte nicht erkennen. Immer die richtige einlegen: DD für `.d1m` und
+`.d81`, HD für `.d2m`, ED für `.d4m`.
+
 Es zählt nur die Aufteilung, nicht der Inhalt. Mit `-p` wird nie formatiert.
+
+### D81-Images in Partitionen schreiben
+
+HD- und ED-Disketten fassen zwei oder vier D81-Images, eines pro 1581-Partition. Die anderen Partitionen bleiben
+unverändert:
+
+```
+fdformat -t ed8 12 "SPIELE,01"
+fdcopy -P 1 erstes.d81 12
+fdcopy -P 2 zweites.d81 12
+```
 
 ### Nur belegte Blöcke schreiben
 
 `-b` lässt als frei markierte Blöcke aus und spart Zeit, wenn das Image nicht voll ist. **Nicht für Disketten
 verwenden, deren Daten nicht im Verzeichnis stehen.** Vorher prüfen: `fdcopy -i` muss für jede Partition
 `0 blocks marked free still contain data` melden.
+
+## fdformat
+
+```
+fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
+```
+
+| Typ | Diskette | Ergebnis |
+|---|---|---|
+| `81` | DD | echte 1581-Diskette ohne Partitionen |
+| `DD8` / `DDN` | DD | CMD 800K, eine 1581-Partition / eine Native-Partition |
+| `HD8` / `HDN` | HD | CMD 1,6M, zwei 1581-Partitionen / eine Native-Partition |
+| `ED8` / `EDN` | ED | CMD 3,2M, vier 1581-Partitionen / eine Native-Partition (nur FD-4000) |
+
+Beispiel: `fdformat -t hdn 12 "MEINE DISK,01"`
+
+Dabei wird die ganze Diskette gelöscht. Ist sie schon als andere Sorte (DD, HD, ED) formatiert, bricht fdformat ab,
+außer mit `--force`. Mit `--ask` fragt es vorher nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
+
+`cbmformat` und `cbmforng` von OpenCBM sind nur für die 1541 und dürfen nicht mit FD-Laufwerken benutzt werden.
 
 ### Rückgabewerte
 
@@ -118,7 +155,8 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | Diskette mit dem Schnelllader einlesen | noch nicht bestätigt | ja |
 | DD-, HD- und 1581-Disketten, vier 1581-Partitionen | noch nicht bestätigt | ja |
 | Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | ja |
-| FD-2000 | noch nicht bestätigt | - |
+| FD-2000 | noch nicht bestätigt (DOS V1.34 und V1.40 mit der FD-4000 verglichen: keine relevanten Unterschiede) | - |
+| `fdformat` | noch nicht bestätigt (benutzt dieselben Laufwerksbefehle wie fdcopy) | ja |
 
 Rückmeldungen sind willkommen.
 

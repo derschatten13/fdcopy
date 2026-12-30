@@ -40,12 +40,15 @@ def main():
         exe, lib, disk = (os.path.join(tmp, x) for x in ("fdcopy", "fake.so", "disk"))
         subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", "-I" + os.path.join(here, "posix"),
                                "-o", exe, os.path.join(src, "fdcopy.c"), "-ldl", "-lpthread"])
+        fmt = os.path.join(tmp, "fdformat")
+        subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", "-I" + os.path.join(here, "posix"),
+                               "-o", fmt, os.path.join(src, "fdformat.c"), "-ldl", "-lpthread"])
         subprocess.check_call(["gcc", "-O1", "-w", "-shared", "-fPIC", "-Wl,-Bsymbolic", "-o", lib,
                                os.path.join(here, "fake_opencbm.c")])
 
-        def run(*args, **env):
+        def run(*args, prog=None, answer="", **env):
             e = dict(os.environ, FAKE_IMG=disk, ASAN_OPTIONS="detect_leaks=0", **{k: str(v) for k, v in env.items()})
-            p = subprocess.run([exe, "-n", "-L", lib, *args], env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            p = subprocess.run([prog or exe, *([] if prog else ["-n"]), "-L", lib, *args], env=e, input=answer.encode(), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, timeout=300)
             return p.returncode, p.stdout.decode("latin-1")
 
@@ -77,6 +80,25 @@ def main():
         before = open(disk, "rb").read()
         rc, out = run("-d", os.path.join(tmp, "1581.d4m"), "8")
         report("dry run writes nothing", rc == 0 and open(disk, "rb").read() == before)
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8")
+        report("asks before reformatting, default is no", rc == 1 and open(disk, "rb").read() == before)
+        rc, out = run(os.path.join(tmp, "native.d2m"), "8", answer="YES\n")
+        report("wrong type of disk is refused", rc == 2 and "Wrong type" in out and open(disk, "rb").read() == before)
+        rc, out = run("-t", "HDN", "8", "test", prog=fmt)
+        report("fdformat refuses the wrong type of disk", rc == 2 and "Wrong type" in out and open(disk, "rb").read() == before)
+        rc, out = run("-a", "-t", "ed8", "8", "test", prog=fmt)
+        report("fdformat --ask, default is no", rc == 1 and open(disk, "rb").read() == before)
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", answer="YES\n")
+        report("reformats after confirmation", rc == 0 and "Verify OK" in out)
+        for typ, size, parts in (("dd8", 829440, 1), ("ddn", 829440, 1), ("hd8", 1658880, 2), ("hdn", 1658880, 1),
+                                 ("ed8", 3317760, 4), ("edn", 3317760, 1), ("81", 819200, 2)):
+            put(bytes(size))
+            rc, out = run("-t", typ, "8", "my disk,01", prog=fmt, FAKE_BUSY=1)
+            # an empty 1581 image already counts as formatted, so it is listed twice
+            report("fdformat " + typ, rc == 0 and "Formatted." in out and out.count("1581  ") + out.count("Native  ") == parts)
+        rc, out = run("-t", "edn", "8", "bad:name", prog=fmt)
+        report("fdformat rejects invalid names", rc == 2)
+        put(good)
         rc, out = run("-d", img, "8", FAKE_NOTREADY=2)
         report("drive that is not ready is not reformatted", rc == 0 and "FORMATTED" not in out)
         rc, out = run(img, "8", FAKE_WP=1)

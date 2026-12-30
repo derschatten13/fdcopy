@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.4"
+#define VERSION "2.5"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -495,6 +495,7 @@ static void long_command(const u8 *cmd, int n, const char *what)
     }
 }
 
+static char disk_id[3] = "FD";
 static int new_command(u8 *c, int nr, const u8 *name, const char *suffix)
 {
     int n = 0, i;
@@ -504,7 +505,7 @@ static int new_command(u8 *c, int nr, const u8 *name, const char *suffix)
         c[n++] = (name[i] == ' ' || (name[i] >= '0' && name[i] <= '9') ||
                   (name[i] >= 'A' && name[i] <= 'Z')) ? name[i] : '-';
     if (c[n - 1] == ':') c[n++] = 'D';
-    n += sprintf((char *)c + n, ",FD%s%s", suffix ? "," : "", suffix ? suffix : "");
+    n += sprintf((char *)c + n, ",%s%s%s", disk_id, suffix ? "," : "", suffix ? suffix : "");
     return n;
 }
 
@@ -981,6 +982,9 @@ static int confirm_ok(void)
     return !strcmp(line, "YES") && !stop;
 }
 
+static const char *kind_name(int k)
+{ return k == 1 ? "DD (800K)" : k == 2 ? "HD (1.6M)" : k == 4 ? "ED (3.2M)" : "unknown"; }
+
 static int do_write(const char *path, const char *dll, int only, int to, long from,
                     int probe, int nocheck, int cmponly, int force, int all)
 {
@@ -1007,6 +1011,13 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
                dev, format_code(p, n, m81, &x));
         show(p, n);
         if (!x) printf("This layout is created by writing the system area of the disk.\n");
+        if (k && !force) {      /* the disk is already formatted: do not erase it by accident */
+            int want = m81 ? m81->kind : 1;
+            if (k != want)
+                die("Wrong type of disk: the image needs a %s disk, but a disk formatted as %s is inserted.\n"
+                    "Nothing was changed. Use --format to format it anyway.", kind_name(want), kind_name(k));
+            ask = 1;
+        }
         if (probe) { printf("Dry run: nothing was written.\n"); return 0; }
         if (!confirm_ok()) { printf("Aborted, nothing written.\n"); return 1; }
         format_disk(p, n, m81);
@@ -1105,6 +1116,14 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
     return b ? 1 : 0;
 }
 
+static long number(const char *s, long lo, long hi, const char *what)
+{ char *e; long v = strtol(s, &e, 10);
+  if (!*s || *e || v < lo || v > hi) die("%s: number from %ld to %ld expected", what, lo, hi);
+  return v; }
+
+static int is_device(const char *s) { return *s && strspn(s, "0123456789") == strlen(s); }
+
+#ifndef FDFORMAT
 static void usage(FILE *f)
 {
     fprintf(f,
@@ -1115,8 +1134,10 @@ static void usage(FILE *f)
 "Copy .d1m/.d2m/.d4m/.d81 disk images to a CMD FD-2000/FD-4000 and vice versa\n"
 "\n"
 "SOURCE and TARGET are an image file and a device number (4-30), in either order.\n"
-"The disk is formatted automatically if its layout does not match the image.\n"
-"WARNING: the disk is overwritten WITHOUT asking, unless --ask is given.\n"
+"An unformatted disk is formatted automatically. If the disk has the right type but\n"
+"another layout than the image, fdcopy asks before formatting it.\n"
+"WARNING: a disk with a matching layout is overwritten WITHOUT asking, unless --ask\n"
+"is given.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -1141,7 +1162,8 @@ static void usage(FILE *f)
 "  -b, --bam-only            BAM-only copy; only allocated blocks are written.\n"
 "                            Do not use for disks with data outside the directory\n"
 "                            (see --info). Use with caution.\n"
-"  -f, --format              always format the disk before writing\n"
+"  -f, --format              always format the disk before writing, without asking\n"
+"                            and without checking the type of the inserted disk\n"
 "  -N, --no-verify           do not verify after writing\n"
 "  -a, --ask                 ask before writing\n"
 "  -d, --dry-run             check everything, but do not write\n"
@@ -1156,13 +1178,6 @@ static void usage(FILE *f)
 "  fdcopy game.d4m 12        write the image to the disk in device 12 and verify\n"
 "  fdcopy 12 backup.d4m      read the disk in device 12 into an image\n");
 }
-
-static long number(const char *s, long lo, long hi, const char *what)
-{ char *e; long v = strtol(s, &e, 10);
-  if (!*s || *e || v < lo || v > hi) die("%s: number from %ld to %ld expected", what, lo, hi);
-  return v; }
-
-static int is_device(const char *s) { return *s && strspn(s, "0123456789") == strlen(s); }
 
 int main(int argc, char **argv)
 {
@@ -1233,3 +1248,4 @@ int main(int argc, char **argv)
     finish(rc);
     return rc;
 }
+#endif /* FDFORMAT */
