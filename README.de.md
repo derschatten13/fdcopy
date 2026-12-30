@@ -147,6 +147,7 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | Vergleichen | 78 min | rund 7 min |
 
 An einer FD-2000 wurde eine komplette HD-Diskette (6400 Blöcke) mit Version 2.7 in 5:59 geschrieben und in 1:54 geprüft; das Einlesen dauerte mit Version 2.8 5:04, das Formatieren 1:25 (1581-Format auf DD-Diskette: 1:22). An einer FD-4000 dauerte das Formatieren 1:26 (HD), 1:25 (ED) und 1:39 (1581-Format).
+Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft (beide) und in 2:40 eingelesen (FD-2000).
 
 ## Stand
 
@@ -157,7 +158,8 @@ An einer FD-2000 wurde eine komplette HD-Diskette (6400 Blöcke) mit Version 2.7
 | Diskette als Image einlesen | noch nicht bestätigt | ja (HD), identisch mit dem Original-Image | ja |
 | Automatisches Formatieren | ja (ED) | ja (HD) | ja |
 | `fdformat` | ja (HD, ED, 1581-Format) | ja (HD, 1581-Format) | ja |
-| Kopieren von und auf DD-/1581-Disketten und 1581-Partitionen | noch nicht bestätigt | noch nicht bestätigt | ja |
+| `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |
+| CMD-DD-Disketten (`.d1m`), 1581-Partitionen | noch nicht bestätigt | noch nicht bestätigt | ja |
 | Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | noch nicht bestätigt | ja |
 
 Rückmeldungen sind willkommen.

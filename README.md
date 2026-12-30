@@ -144,6 +144,7 @@ Measured on an FD-4000 with an ED disk:
 | Compare | 78 min | about 7 min |
 
 On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7; reading it took 5:04 with version 2.8, formatting 1:25 (1581 format on a DD disk: 1:22). On an FD-4000, formatting took 1:26 (HD), 1:25 (ED) and 1:39 (1581 format).
+A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) and read in 2:40 (FD-2000).
 
 ## Status
 
@@ -154,7 +155,8 @@ On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified
 | Read a disk into an image | not yet confirmed | yes (HD), identical to the original image | yes |
 | Automatic formatting | yes (ED) | yes (HD) | yes |
 | `fdformat` | yes (HD, ED, 1581 format) | yes (HD, 1581 format) | yes |
-| Copying to and from DD and 1581 disks and 1581 partitions | not yet confirmed | not yet confirmed | yes |
+| `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
+| CMD DD disks (`.d1m`), 1581 partitions | not yet confirmed | not yet confirmed | yes |
 | Creating custom or mixed partition layouts | **expected to fail**, see below | not yet confirmed | yes |
 
 Reports are welcome.
