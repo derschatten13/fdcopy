@@ -14,8 +14,9 @@ static int cb[16], cp_[16], cpart[16], used[31], sticky, busy, nojob;
 /* Mini-6502 nur mit den benoetigten Befehlen; unbekannte brechen ab */
 static unsigned char*G_img;static long G_len;
 static long addr(int,int,int);static int cur;static int cpart[16];static unsigned char*img;
-static void jobs(unsigned char*m){int j;for(j=0;j<31;j++)if(m[0x28+j]&0x80){if(m[0x28+j]==0x80){long a;cpart[0]=cur;a=addr(0,m[0x2800+2*j],m[0x2801+2*j]);if(a<0)m[0x28+j]=0x0A;else{memcpy(m+0x300+j*256,img+a,256);m[0x28+j]=0;}continue;}long blk=(long)m[0x2800+2*j]<<16|m[0x2801+2*j]<<8|m[0x2840+j],A=m[0x2860+j]<<8|m[0x2880+j],z=m[0x28A0+j]*512;
- if((m[0x28+j]&0xFD)!=0xEC||(blk&1)||z%1024||blk*512+z>G_len){m[0x28+j]=0x0A;continue;}if(getenv("FAKE_NOJOB")){m[0x28+j]=4;continue;}if(m[0x28+j]==0xEE)memcpy(G_img+blk*512,m+A,z);else memcpy(m+A,G_img+blk*512,z);m[0x28+j]=0;}}
+static void jobs(unsigned char*m){int j;for(j=0;j<31;j++)if(m[0x28+j]&0x80){if(m[0x28+j]==0x80){long a;cpart[0]=cur;a=addr(0,m[0x2800+2*j],m[0x2801+2*j]);if(a<0)m[0x28+j]=0x0A;else{memcpy(m+0x300+j*256,img+a,256);m[0x28+j]=0;}continue;}/* real firmware: $EC/$EE beyond the data area run wild, $FC/$FE use physical addresses */
+ {int job=m[0x28+j],ss=m[0x2F01]==3?1024:512,n=G_len/162/ss,t=m[0x2800+2*j],s=m[0x2801+2*j],A=m[0x2860+j]<<8|m[0x2880+j],z=m[0x28A0+j]*ss;long o=((t*2+!!m[0x2840+j])*(long)n+s-1)*ss;
+ if((job&0xFD)!=0xFC||getenv("FAKE_NOJOB")){m[0x28+j]=4;continue;}if(t>80||s<1||s+m[0x28A0+j]-1>n||z!=1024)abort();if(job==0xFE)memcpy(G_img+o,m+A,z);else memcpy(m+A,G_img+o,z);}m[0x28+j]=0;}}
 void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0,rs[8],rp=0;long st_=0;
 #define NZ(v) (z=!((v)&255),n=((v)>>7)&1)
 #define W (m[pc]|m[pc+1]<<8)
@@ -47,7 +48,7 @@ static void st(const char*s){olen=sprintf((char*)out,"%s\r",s);}
 static unsigned char*e(int p){return cache+32*p;}
 static int g(const char*k){char*v=getenv(k);return v?atoi(v):0;}
 int cbm_driver_open_ex(void**h,char*a){FILE*f;strcpy(path,getenv("FAKE_IMG"));f=fopen(path,"rb");fseek(f,0,2);len=ftell(f);rewind(f);img=malloc(len);fread(img,1,len,f);fclose(f);
- sys=len==829440?0xC8000:len==1658880?0x190000:len==3317760?0x320000:0;fail=g("FAKE_FAIL");wp=g("FAKE_WP");trunc_=g("FAKE_SHORT");corrupt=g("FAKE_CORRUPT");st("73,CMD FD DOS V1.40 FD4000,00,00");sticky=g("FAKE_STICKY");nojob=g("FAKE_NOJOB");load();memcpy(mem+0xFEA0,"CMD FD",6);*h=(void*)0x123456789ALL;return 0;}
+ sys=len==829440?0xC8000:len==1658880?0x190000:len==3317760?0x320000:0;fail=g("FAKE_FAIL");wp=g("FAKE_WP");trunc_=g("FAKE_SHORT");corrupt=g("FAKE_CORRUPT");st("73,CMD FD DOS V1.40 FD4000,00,00");sticky=g("FAKE_STICKY");nojob=g("FAKE_NOJOB");load();memcpy(mem+0xFEA0,"CMD FD",6);mem[0x2F01]=len==829440?2:3;mem[0x2F22]=1;mem[0x2F23]=len==3317760?20:10;*h=(void*)0x123456789ALL;return 0;}
 void cbm_driver_close(void*h){if(dv!=0x31){fprintf(stderr,"drive verify left off\n");abort();}FILE*f=fopen(path,"wb");fwrite(img,1,len,f);fclose(f);}
 int cbm_open(void*h,unsigned char d,unsigned char s,const char*nm,size_t l){if(d!=8)return 1;
  if(*nm=='#'&&s>=2&&s<15){int n_=l>1?atoi(nm+1):0;if(l==1)while(used[n_])n_++;if(used[n_]){st("70,NO CHANNEL,00,00");return 0;}used[n_]=1;cb[s]=n_;cpart[s]=cur;cp_[s]=0;st("00, OK,00,00");}else st("70,NO CHANNEL,00,00");return 0;}

@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.15"
+#define VERSION "2.16"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -691,22 +691,28 @@ static void step(const char *name, int seconds)     /* NULL = finished */
 }
 
 static void upload(int adr, const u8 *code, int len);
-/* Read ($EC) or write ($EE) 1 KB of system blocks */
-static void sys_job(int write, long block, u8 *d)
+/* Read ($FC) or write ($FE) 1 KB of the system area, which is on the physical track 80, after the
+ * data of all partitions. rel = offset in 512 byte blocks. The jobs $EC/$EE are no alternative: they
+ * only accept blocks of the data area, and with others they continue with random parameters. */
+static void sys_job(int write, int rel, u8 *d)
 {
     u8 c[] = { 0xD8, 0x58, 0xA2, 0, 0xA9, 0, 0x95, 0x28, 0xB5, 0x28, 0x30, 0xFC, 0x8D, 0x00, 0x3E, 0x60 };
-    u8 h[2], v; int i;
+    u8 h[2], v, size, first, last; int i, k;
+    mem_read(0x2F01, &size, 1); mem_read(0x2F22, &first, 1); mem_read(0x2F23, &last, 1);
+    k = size == 3;                                  /* physical sectors: 2 = 512, 3 = 1024 bytes */
+    if ((size != 2 && size != 3) || first != 1 || last != 10 * (k ? last / 10 : 1) || !last || (rel & 1))
+        die("System area: unexpected sector format (%d, %d-%d), nothing changed", size, first, last);
     if (write) for (i = 0; i < 4; i++) {
         MUST(command("B-P %d 0", TCH + i)); MUST(send_data(TCH + i, d + i * 256, 256));
     }
-    h[0] = (u8)(block >> 16); h[1] = (u8)(block >> 8); mem_write(0x2800 + 2 * tbuf, h, 2);
-    v = (u8)block;                              mem_write(0x2840 + tbuf, &v, 1);
-    v = (u8)((0x300 + tbuf * 256) >> 8);        mem_write(0x2860 + tbuf, &v, 1);
+    h[0] = 80; h[1] = (u8)(first + (rel >> k));  mem_write(0x2800 + 2 * tbuf, h, 2);
+    v = 0;                                      mem_write(0x2840 + tbuf, &v, 1);    /* side */
+    v = (u8)(3 + tbuf);                         mem_write(0x2860 + tbuf, &v, 1);
     v = 0;                                      mem_write(0x2880 + tbuf, &v, 1);
-    v = 2;                                      mem_write(0x28A0 + tbuf, &v, 1);
+    v = (u8)(2 >> k);                           mem_write(0x28A0 + tbuf, &v, 1);    /* sectors */
     /* Let the drive itself start the job and wait for it, without any bus traffic meanwhile:
      *   cld; cli; ldx #tbuf; lda #job; sta $28,x; wait: lda $28,x; bmi wait; sta $3e00; rts */
-    c[3] = (u8)tbuf; c[5] = write ? 0xEE : 0xEC;
+    c[3] = (u8)tbuf; c[5] = write ? 0xFE : 0xFC;
     upload(0x3800, c, sizeof c);
     MUST(send_data(15, "M-E\x00\x38", 5));
     MUST(drain());
@@ -718,22 +724,22 @@ static void sys_job(int write, long block, u8 *d)
     }
 }
 
-static void sys_check(long sys, u8 *a);
+static void sys_check(u8 *a);
 
 static void write_table(const Part *p, int n, long sysoff)
 {
-    u8 a[1024], b[1024], full[0x1000]; long sys = sysoff / 512; int i;
+    u8 a[1024], b[1024], full[0x1000]; int i;
     step("reserving buffers and reading the system area", 90);
-    sys_check(sys, a);
+    sys_check(a);
     memset(full, 0, sizeof full); build_system(full, sysoff, p, n);
     for (i = 1; i < 32; i++) {                  /* leave entry 0 and the links unchanged */
         u8 *e = a + i * 32, *f = full + 0x800 + i * 32;
         memcpy(e + (i % 8 ? 0 : 2), f + (i % 8 ? 0 : 2), i % 8 ? 32 : 30);
     }
     step("writing the partition table", 60);
-    sys_job(1, sys + 4, a);
+    sys_job(1, 4, a);
     step("reading the partition table back", 60);
-    sys_job(0, sys + 4, b);
+    sys_job(0, 4, b);
     if (memcmp(a, b, sizeof a)) { table_close(); die("Partition table was not written correctly"); }
     step("releasing the buffers", 60);
     table_close(); MUST(drain());
@@ -742,14 +748,14 @@ static void write_table(const Part *p, int n, long sysoff)
 
 /* Reserve buffers and prove that system blocks are addressed correctly.
  * Afterwards, a contains the partition table. */
-static void sys_check(long sys, u8 *a)
+static void sys_check(u8 *a)
 {
     mem_read(0xFEA0, a, 6);
     if (memcmp(a, "CMD FD", 6)) die("This is not a CMD FD drive");
     table_open();
-    sys_job(0, sys + 2, a);
+    sys_job(0, 2, a);
     if (memcmp(a + 0x1F0, "CMD FD SERIES", 13)) { table_close(); die("System area not found, nothing changed"); }
-    sys_job(0, sys + 4, a);
+    sys_job(0, 4, a);
     if (a[2] != 255 || memcmp(a + 5, "SYSTEM", 6)) { table_close(); die("Partition table not found, nothing changed"); }
 }
 
