@@ -522,7 +522,8 @@ static int same_layout(const Part *a, int na, const Part *b, int nb)
 /* The drive does not answer while it is formatting, so there is no real progress to show. A
  * second thread displays an estimate from the usual duration or, if that is unknown, the
  * elapsed time and a moving mark. It is a thread because the DLL call may block. */
-/* Seconds, measured: HD 85 (FD-2000) and 86 (FD-4000), ED 85, 1581 format 99.
+/* Seconds, measured: HD 85 (FD-2000) and 86 (FD-4000), ED 85, 1581 format 99 (FD-4000)
+ * and 82 (FD-2000). There is no safe way to tell the drives apart, so use the longer time.
  * DD8 and DDN are assumed to take as long as the 1581 format. */
 #define FORMAT_FAST 85
 #define FORMAT_DD   99
