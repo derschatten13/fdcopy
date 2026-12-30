@@ -143,8 +143,8 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | | Standardprotokoll | Schnelllader |
 |---|---|---|
 | Übertragung | rund 0,7 KB/s | rund 7 KB/s |
-| Schreiben | 76 min (12800 Blöcke) | rund 11 min (10631 Blöcke) |
-| Vergleichen | 78 min | rund 7 min |
+| Schreiben | 76 min (12800 Blöcke) | 11:14 (12800 Blöcke) |
+| Vergleichen | 78 min | 2:59 |
 
 An einer FD-2000 wurde eine komplette HD-Diskette (6400 Blöcke) mit Version 2.7 in 5:59 geschrieben und in 1:54 geprüft; das Einlesen dauerte mit Version 2.8 5:04, das Formatieren 1:25 (1581-Format auf DD-Diskette: 1:22). An einer FD-4000 dauerte das Formatieren 1:26 (HD), 1:25 (ED) und 1:39 (1581-Format).
 Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft (beide) und in 2:40 eingelesen (FD-2000).

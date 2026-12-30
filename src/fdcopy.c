@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.12"
+#define VERSION "2.13"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -416,7 +416,7 @@ static void show(const Part *p, int n)
     fflush(stdout);
 }
 
-#define BAR 25
+#define BAR 20              /* the whole line must fit in 79 columns */
 static DWORD t0, tlast;
 static void progress(const char *what, int nr, long i, long n)     /* i = blocks done */
 {
@@ -1104,8 +1104,9 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
         if (k && !force) {      /* the disk is already formatted: do not erase it by accident */
             int want = m81 ? m81->kind : 1;
             if (k != want)
-                die("Wrong type of disk: the image needs a %s disk, but a disk formatted as %s is inserted.\n"
-                    "Nothing was changed. Use --format to format it anyway.", kind_name(want), kind_name(k));
+                ntrace = 0, die("Wrong type of disk or wrong format: the image needs %s, but the disk is formatted as %s.\n"
+                    "Nothing was changed. If the disk itself is the right type, use --format to reformat it.",
+                    kind_name(want), kind_name(k));
             ask = 1;
         }
         if (probe) { printf("Dry run: nothing was written.\n"); return 0; }

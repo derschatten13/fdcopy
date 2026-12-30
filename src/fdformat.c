@@ -94,8 +94,8 @@ int main(int argc, char **argv)
     else {
         printf("Currently on the disk: %s%s\n", f81 ? "1581 format, " : "", kind_name(k)); show(p, n);
         if (k != TYPES[type].kind && !force)
-            die("Wrong type of disk: %s needs a %s disk, but a disk formatted as %s is inserted.\n"
-                "Nothing was changed. Use --force to format it anyway.", TYPES[type].name, kind_name(TYPES[type].kind), kind_name(k));
+            ntrace = 0, die("Wrong type of disk or wrong format: %s needs %s, but the disk is formatted as %s.\n"
+                "Nothing was changed. If the disk itself is the right type, use --force to reformat it.", TYPES[type].name, kind_name(TYPES[type].kind), kind_name(k));
     }
     if (!confirm_ok()) { printf("Aborted, nothing changed.\n"); finish(1); }
     printf("Formatting as %s (%s) ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);

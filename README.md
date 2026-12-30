@@ -140,8 +140,8 @@ Measured on an FD-4000 with an ED disk:
 | | Standard protocol | fdcopy fast loader |
 |---|---|---|
 | Transfer rate | about 0.7 KB/s | about 7 KB/s |
-| Write | 76 min (12800 blocks) | about 11 min (10631 blocks) |
-| Compare | 78 min | about 7 min |
+| Write | 76 min (12800 blocks) | 11:14 (12800 blocks) |
+| Compare | 78 min | 2:59 |
 
 On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7; reading it took 5:04 with version 2.8, formatting 1:25 (1581 format on a DD disk: 1:22). On an FD-4000, formatting took 1:26 (HD), 1:25 (ED) and 1:39 (1581 format).
 A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) and read in 2:40 (FD-2000).
