@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.8"
+#define VERSION "2.9"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -510,20 +510,34 @@ static int same_layout(const Part *a, int na, const Part *b, int nb)
 }
 
 /* The drive does not answer while it is formatting, so there is no real progress to show. A
- * second thread displays the elapsed time and a moving mark, as the DLL call may block. */
-static volatile int clock_on, clock_busy; static DWORD clock_t0;
+ * second thread displays an estimate from the usual duration or, if that is unknown, the
+ * elapsed time and a moving mark. It is a thread because the DLL call may block. */
+#define FORMAT_HD 85        /* seconds, measured on an FD-2000; DD and ED not measured yet */
+static volatile int clock_on, clock_busy; static long clock_est; static DWORD clock_t0;
 static DWORD WINAPI clock_run(LPVOID x)
 {
-    char bar[BAR + 1]; int k, n = 0, pos; long sec;
+    char bar[BAR + 1]; int k, n = 0, pos; long sec, pc;
     (void)x;
     while (clock_on) {
+        sec = (long)(GetTickCount() - clock_t0) / 1000;
+        if (clock_est) {
+            pc = sec * 100 / clock_est; if (pc > 99) pc = 99;
+            for (k = 0; k < BAR; k++) bar[k] = k < pc * BAR / 100 ? '#' : '.';
+            bar[BAR] = 0;
+            if (sec < clock_est) printf("\r  Formatting [%s] ~%ld%%  about %ld:%02ld left ", bar, pc,
+                                        (clock_est - sec) / 60, (clock_est - sec) % 60);
+            else printf("\r  Formatting [%s] ~%ld%%  finishing, %ld:%02ld so far ", bar, pc, sec / 60, sec % 60);
+            fflush(stdout);
+            for (k = 0; k < 5 && clock_on; k++) Sleep(50);
+            continue;
+        }
         pos = n++ % (2 * (BAR - 3)); if (pos > BAR - 3) pos = 2 * (BAR - 3) - pos;
         for (k = 0; k < BAR; k++) bar[k] = k >= pos && k < pos + 3 ? '#' : '.';
-        bar[BAR] = 0; sec = (long)(GetTickCount() - clock_t0) / 1000;
+        bar[BAR] = 0;
         printf("\r  Drive is working [%s] %ld:%02ld ", bar, sec / 60, sec % 60); fflush(stdout);
         for (k = 0; k < 5 && clock_on; k++) Sleep(50);
     }
-    printf("\r%60s\r", ""); fflush(stdout);
+    printf("\r%78s\r", ""); fflush(stdout);
     clock_busy = 0;
     return 0;
 }
@@ -542,6 +556,7 @@ static void long_command(const u8 *cmd, int n, const char *what);
 static void format_command(const u8 *cmd, int len)
 {
     long sec;
+    clock_est = len > 4 && !memcmp(cmd + len - 4, ",HD", 3) ? FORMAT_HD : 0;
     clock_start(); long_command(cmd, len, "Formatting"); clock_stop();
     sec = (long)(GetTickCount() - clock_t0) / 1000;
     printf("Formatting took %ld:%02ld.\n", sec / 60, sec % 60); fflush(stdout);

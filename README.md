@@ -143,7 +143,7 @@ Measured on an FD-4000 with an ED disk:
 | Write | 76 min (12800 blocks) | about 11 min (10631 blocks) |
 | Compare | 78 min | about 7 min |
 
-On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7 (without formatting).
+On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7; reading it took 5:04 with version 2.8, formatting 1:25.
 
 ## Status
 
@@ -153,7 +153,7 @@ On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified
 | Write and verify, one Native partition | yes (ED) | yes (HD) | yes |
 | Read a disk into an image | not yet confirmed | yes (HD), identical to the original image | yes |
 | Automatic formatting | yes (ED) | yes (HD) | yes |
-| `fdformat` | not yet confirmed | not yet confirmed | yes |
+| `fdformat` | not yet confirmed | yes (HD) | yes |
 | DD and 1581 disks, 1581 partitions | not yet confirmed | not yet confirmed | yes |
 | Creating custom or mixed partition layouts | **expected to fail**, see below | not yet confirmed | yes |
 
