@@ -49,6 +49,56 @@ stat  = $FE
 hdr   = $3B00          ; command, track, sector, count
 oldie = $3B04
 code  = $3B05
+; GET and PUT transfer one byte via tmp, unrolled for speed. A is clobbered.
+.macro GET2
+.local g0,g1
+g0:     lda port
+        bmi g0
+        lda port                ; DATA is stable when ATN changes, read it once more to be safe
+        lsr
+        ror tmp
+        stz port
+g1:     lda port
+        bpl g1
+        lda port
+        lsr
+        ror tmp
+        lda #$18
+        sta port
+.endmacro
+.macro GET
+        GET2
+        GET2
+        GET2
+        GET2
+        lda tmp
+.endmacro
+.macro PUT2
+.local b1,b2
+        lda #0
+        lsr tmp
+        rol
+        asl
+        sta port
+b1:     lda port
+        bmi b1
+        lda #6
+        lsr tmp
+        rol
+        asl
+        sta port
+b2:     lda port
+        bpl b2
+.endmacro
+.macro PUT
+        sta tmp
+        PUT2
+        PUT2
+        PUT2
+        PUT2
+        lda #$18
+        sta port
+.endmacro
 .org $3800
         sei
         cld
@@ -77,7 +127,7 @@ h:      jsr gbyte
         jsr first
         stz chk1
         stz chk2
-        bra rx
+        jmp rx
 quitj:  jmp quit
 read:   lda #$80                ; read blocks and send them with a checksum
         jsr jobn
@@ -98,18 +148,21 @@ rd:     lda (ptr),y
         adc chk2
         sta chk2
         lda (ptr),y
-        jsr sbyte
+        PUT
         iny
-        bne rd
-        inc ptr+1
+        beq rdp
+        jmp rd
+rdp:    inc ptr+1
         dec cnt
-        bne rd
+        beq rde
+        jmp rd
+rde:
         lda chk1
         jsr sbyte
         lda chk2
         jsr sbyte
         jmp main
-rx:     jsr gbyte
+rx:     GET
         sta (ptr),y
         clc
         adc chk1
@@ -117,10 +170,14 @@ rx:     jsr gbyte
         adc chk2
         sta chk2
         iny
-        bne rx
+        beq rxp
+        jmp rx
+rxp:
         inc ptr+1
         dec cnt
-        bne rx
+        beq rxe
+        jmp rx
+rxe:
         stz stat
         jsr gbyte
         cmp chk1

@@ -75,6 +75,7 @@ def main():
         good = open(img, "rb").read()
         put(good[:1000000] + bytes([good[1000000] ^ 1]) + good[1000001:])
         rc, out = run("-c", img, "8")
+        report("check reports exactly one block", out.count("Mismatch") == 1)
         report("check finds a single wrong byte", rc == 1 and "Mismatch: partition 1, track 16, sector 66" in out)
         put(good)
         before = open(disk, "rb").read()
@@ -138,6 +139,8 @@ def main():
         for buf in (20, 16, 12, 8):
             p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf)], stdout=subprocess.PIPE)
             report("fast loader simulation, buffer %d" % buf, p.returncode == 0)
+            p = subprocess.run([sys.executable, os.path.join(here, "sim_check.py"), str(buf)], stdout=subprocess.PIPE)
+            report("fast verify simulation, buffer %d" % buf, p.returncode == 0)
     return 1 if failed else 0
 
 

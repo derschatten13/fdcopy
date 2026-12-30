@@ -9,7 +9,7 @@ fdcopy.exe: fdcopy.c turbo_inc.h
 fdformat.exe: fdformat.c fdcopy.c turbo_inc.h
 	$(CC) $(CFLAGS) -Wno-unused-function -static -s -o $@ fdformat.c
 
-# only needed after changing turbo.s; requires cc65 and Python 3
+# only needed after changing turbo.s or check.s; requires cc65 and Python 3
 turbo:
 	python3 mkturbo.py
 

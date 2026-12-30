@@ -16,12 +16,12 @@ static unsigned char*G_img;static long G_len;
 static long addr(int,int,int);static int cur;static int cpart[16];static unsigned char*img;
 static void jobs(unsigned char*m){int j;for(j=0;j<31;j++)if(m[0x28+j]&0x80){if(m[0x28+j]==0x80){long a;cpart[0]=cur;a=addr(0,m[0x2800+2*j],m[0x2801+2*j]);if(a<0)m[0x28+j]=0x0A;else{memcpy(m+0x300+j*256,img+a,256);m[0x28+j]=0;}continue;}long blk=(long)m[0x2800+2*j]<<16|m[0x2801+2*j]<<8|m[0x2840+j],A=m[0x2860+j]<<8|m[0x2880+j],z=m[0x28A0+j]*512;
  if(m[0x28+j]!=0xEC||(blk&1)||blk*512+z>G_len){m[0x28+j]=0x0A;continue;}memcpy(m+A,G_img+blk*512,z);m[0x28+j]=0;}}
-void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0;long st_=0;
+void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0,rs[8],rp=0;long st_=0;
 #define NZ(v) (z=!((v)&255),n=((v)>>7)&1)
 #define W (m[pc]|m[pc+1]<<8)
 #define BR(q) {t=(signed char)m[pc++];if(q)pc+=t;}
  for(;;){if(++st_>40000000)abort();if(ie&&!(++w&63))jobs(m);switch(m[pc++]){
- case 0xD8:break;case 0x58:ie=1;break;case 0x18:c=0;break;case 0x60:return;
+ case 0xD8:break;case 0x58:ie=1;break;case 0x18:c=0;break;case 0x60:if(!rp)return;pc=rs[--rp];break;
  case 0xA9:a=m[pc++];NZ(a);break;case 0xA0:y=m[pc++];NZ(y);break;case 0xA5:a=m[m[pc++]];NZ(a);break;case 0xA4:y=m[m[pc++]];NZ(y);break;case 0xA6:x=m[m[pc++]];NZ(x);break;
  case 0xAD:a=m[W];pc+=2;NZ(a);break;case 0xB1:t=m[pc++];a=m[(m[t]|m[t+1]<<8)+y];NZ(a);break;
  case 0x85:m[m[pc++]]=a;break;case 0x84:m[m[pc++]]=y;break;case 0x8D:m[W]=a;pc+=2;break;case 0x9D:m[W+x]=a;pc+=2;break;
@@ -29,18 +29,26 @@ void run6502(unsigned char*m,int pc){int a=0,x=0,y=0,c=0,z=0,n=0,t,w=0,ie=0;long
  case 0xAA:x=a;NZ(x);break;case 0x8A:a=x;NZ(a);break;case 0xA8:y=a;NZ(y);break;
  case 0xE6:t=m[pc++];m[t]++;NZ(m[t]);break;case 0xC6:t=m[pc++];m[t]--;NZ(m[t]);break;case 0xEE:t=W;pc+=2;m[t]++;NZ(m[t]);break;
  case 0xC9:t=a-m[pc++];c=t>=0;NZ(t);break;case 0x69:a+=m[pc++]+c;c=a>255;a&=255;NZ(a);break;
+ case 0x9C:m[W]=0;pc+=2;break;case 0x64:m[m[pc++]]=0;break;case 0x86:m[m[pc++]]=x;break;
+ case 0x5D:a^=m[W+x];pc+=2;NZ(a);break;case 0xBD:a=m[W+x];pc+=2;NZ(a);break;case 0x99:m[W+y]=a;pc+=2;break;
+ case 0xC8:y=y+1&255;NZ(y);break;case 0xE8:x=x+1&255;NZ(x);break;case 0xA2:x=m[pc++];NZ(x);break;
+ case 0x29:a&=m[pc++];NZ(a);break;case 0x49:a^=m[pc++];NZ(a);break;case 0x1A:a=a+1&255;NZ(a);break;
+ case 0xC5:t=a-m[m[pc++]];c=t>=0;NZ(t);break;case 0xE4:t=x-m[m[pc++]];c=t>=0;NZ(t);break;case 0xC4:t=y-m[m[pc++]];c=t>=0;NZ(t);break;
+ case 0x38:c=1;break;case 0xE5:t=a-m[m[pc++]]-!c;c=t>=0;a=t&255;NZ(a);break;
+ case 0x95:m[m[pc++]+x&255]=a;break;case 0xB5:a=m[m[pc++]+x&255];NZ(a);break;
+ case 0x20:t=W;pc+=2;rs[rp++]=pc;pc=t;break;
  case 0x30:BR(n)break;case 0xB0:BR(c)break;case 0x90:BR(!c)break;case 0xD0:BR(!z)break;case 0xF0:BR(z)break;case 0x4C:pc=W;break;
  default:fprintf(stderr,"Opcode %02X bei %04X\n",m[pc-1],pc-1);abort();}}}
 #define buf (mem+0x300+cb[S]*256)
 static void load(void){if(sys)memcpy(cache,img+sys+0x800,1024);}
-static int tm_,tn,ton,tor;static unsigned char tb[1100],to[2000];static int nr_;static int stuck,stv,reply;static int isfmt(void){return !sys||!memcmp(img+sys+0x5F0,"CMD FD SERIES",13);}
+static int tm_,tn,ton,tor;static unsigned char tb[1100],to[2000];static int nr_;static int dv=0x31;static int stuck,stv,reply;static int isfmt(void){return !sys||!memcmp(img+sys+0x5F0,"CMD FD SERIES",13);}
 static void ent(int nr,int t,const char*nm,long st,long sz){unsigned char*e=img+sys+0x800+32*nr;memset(e+2,0,30);e[2]=t;memset(e+5,0xa0,16);memcpy(e+5,nm,strlen(nm)>16?16:strlen(nm));e[21]=st>>16;e[22]=st>>8;e[23]=st;e[29]=sz>>16;e[30]=sz>>8;e[31]=sz;}
 static void st(const char*s){olen=sprintf((char*)out,"%s\r",s);}
 static unsigned char*e(int p){return cache+32*p;}
 static int g(const char*k){char*v=getenv(k);return v?atoi(v):0;}
 int cbm_driver_open_ex(void**h,char*a){FILE*f;strcpy(path,getenv("FAKE_IMG"));f=fopen(path,"rb");fseek(f,0,2);len=ftell(f);rewind(f);img=malloc(len);fread(img,1,len,f);fclose(f);
  sys=len==829440?0xC8000:len==1658880?0x190000:len==3317760?0x320000:0;fail=g("FAKE_FAIL");wp=g("FAKE_WP");trunc_=g("FAKE_SHORT");corrupt=g("FAKE_CORRUPT");st("73,CMD FD DOS V1.40 FD4000,00,00");sticky=g("FAKE_STICKY");nojob=g("FAKE_NOJOB");load();memcpy(mem+0xFEA0,"CMD FD",6);*h=(void*)0x123456789ALL;return 0;}
-void cbm_driver_close(void*h){FILE*f=fopen(path,"wb");fwrite(img,1,len,f);fclose(f);}
+void cbm_driver_close(void*h){if(dv!=0x31){fprintf(stderr,"drive verify left off\n");abort();}FILE*f=fopen(path,"wb");fwrite(img,1,len,f);fclose(f);}
 int cbm_open(void*h,unsigned char d,unsigned char s,const char*nm,size_t l){if(d!=8)return 1;
  if(*nm=='#'&&s>=2&&s<15){int n_=l>1?atoi(nm+1):0;if(l==1)while(used[n_])n_++;if(used[n_]){st("70,NO CHANNEL,00,00");return 0;}used[n_]=1;cb[s]=n_;cpart[s]=cur;cp_[s]=0;st("00, OK,00,00");}else st("70,NO CHANNEL,00,00");return 0;}
 int cbm_close(void*h,unsigned char d,unsigned char s){if(s>=3&&g("FAKE_HANGCLOSE"))for(;;);if(cpart[s])used[cb[s]]=0;cpart[s]=0;return 0;}
@@ -63,7 +71,7 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
   return l;}
  if(!memcmp(b,"M-E",3)&&mem[0x3800]==0x78){tm_=1;tn=0;ton=tor=0;return l;}
  if(!memcmp(b,"M-E",3)){int j=mem[0x31]-0x28,i,k,x=0;long blk=(long)mem[0x3b00]<<16|mem[0x3b01]<<8|mem[0x3b02];extern void run6502(unsigned char*,int);
-  mem[0x3b04]=0;if(mem[0x3800]!=0xD8)abort();G_img=img;G_len=len;run6502(mem,0x3800);st("00, OK,00,00");return l;}
+  if(mem[0x3800]!=0xD8)abort();G_img=img;G_len=len;run6502(mem,0x3800);st("00, OK,00,00");return l;}
  if(!memcmp(b,"M-R",3)){stuck=0;reply=1;int a=(unsigned char)b[3]|(unsigned char)b[4]<<8;olen=(unsigned char)b[5];memcpy(out,mem+a,olen);out[olen++]=13;return l;}
  if(*b=='N'){char w[80]={0},*q,nm[20]={0};int nr=atoi(b+1),i;long full=sys/512;memcpy(w,b,l);if(nr==0)nr=cur;
   if(wp){st("26,WRITE PROTECT ON,00,00");return l;}
@@ -80,6 +88,7 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
   if(sys){memcpy(out+3,e(q)+5,16);out[0]=e(q)[2];out[2]=q;memcpy(out+19,e(q)+21,3);memcpy(out+27,e(q)+29,3);}
   out[1]=(!isfmt()||nr_)?0x80:0xE0|(sys==0x320000?4:sys==0x190000?2:1)|(sys?0:0x10);out[30]=13;return l;}
  if(sscanf(z,"CP%d",&p)==1){char m[64];if(!e(p)[2]){st("77,SELECTED PARTITION ILLEGAL,00,00");return l;}cur=p;sprintf(m,"02,PARTITION SELECTED,%02d,00",p);st(m);return l;}
+ if(!memcmp(z,"U0>V",4)){dv=z[4];st("00, OK,00,00");return l;}
  if(!memcmp(z,"UI",2)){memset(used,0,sizeof used);memset(cpart,0,sizeof cpart);cur=1;st("73,CMD FD DOS V1.40 FD4000,00,00");return l;}
  if(*z=='I'){static int ni;if(++ni<=g("FAKE_NOTREADY")){nr_=1;st("74,DRIVE NOT READY,00,00");return l;}nr_=0;if(g("FAKE_BADBAM")){st("20,READ ERROR,01,02");return l;}if(!g("FAKE_LEAK")){memset(used,0,sizeof used);memset(cpart,0,sizeof cpart);}if(mem[0x3800]==0xD8&&g("FAKE_HANGI"))for(;;);if(!isfmt()){st("74,DRIVE NOT READY,00,00");return l;}if(sticky)sticky--;else load();st("00, OK,00,00");return l;}
  if(sscanf(z,"B-P %d %d",&c,&p)==2){cp_[c]=p;st("00, OK,00,00");return l;}

@@ -3,7 +3,8 @@
  * using OpenCBM and a ZoomFloppy (xum1541).
  *
  * Build: x86_64-w64-mingw32-gcc -O2 -static -s -o fdcopy.exe fdcopy.c
- * The drive code of the fast loader is in turbo.s; turbo_inc.h is generated from it.
+ * The drive code is in turbo.s (fast loader) and check.s (fast verify); turbo_inc.h is
+ * generated from these files by mkturbo.py.
  *
  * This program is free software; you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software Foundation;
@@ -16,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.6"
+#define VERSION "2.7"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -88,8 +89,9 @@ static int fail(const char *f, ...)
 static void close_channel(void)
 { if (chan_open) { p_close(drv, dev, CHANNEL); chan_open = 0; } }
 
+static int turbo_on; static void drive_verify(int on);
 static void finish(int rc)
-{ if (drv_ok) { close_channel(); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
+{ if (drv_ok) { close_channel(); if (!turbo_on) drive_verify(1); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
 
 static void die(const char *f, ...)
 { va_list a; fflush(stdout); fprintf(stderr, "\nERROR: ");
@@ -204,6 +206,16 @@ static int command(const char *f, ...)
         if ((rc = ok_status()) != GARBLED) return rc;
     }
     return rc;
+}
+
+/* The FD reads everything back after writing. That is not necessary if we verify the disk
+ * afterwards, so switch it off meanwhile. finish() restores it. */
+static int verify_off;
+static void drive_verify(int on)
+{
+    if (on == !verify_off) return;
+    verify_off = !on;
+    send_data(15, on ? "U0>V1" : "U0>V0", 5); drain();
 }
 
 /* G-P: 30 bytes + CR; nr 255 = current partition. Returns the disk info byte. */
@@ -405,7 +417,8 @@ static void progress(const char *what, int nr, long i, long n)     /* i = blocks
     rest = (long)((double)(now - t0) / i * (n - i) / 1000);
     printf("\r  Partition %d %s: %ld/%ld  %3ld%%  ETA %ld:%02ld   ",
            nr, what, i, n, i * 100 / n, rest / 60, rest % 60);
-    if (i == n) putchar('\n');
+    if (i == n) printf("\r  Partition %d %s: %ld blocks in %ld:%02ld                    \n",
+                       nr, what, n, (long)(now - t0) / 60000, (long)(now - t0) / 1000 % 60);
     fflush(stdout);
 }
 
@@ -632,48 +645,24 @@ static void sys_check(long sys, u8 *a)
     if (a[2] != 255 || memcmp(a + 5, "SYSTEM", 6)) { table_close(); die("Partition table not found, nothing changed"); }
 }
 
-/* ---- Quick check: the drive itself calculates a CRC-16 for each block ----
- * Free RAM according to the manual: $3800-$3FFF and $F8-$FF. Read only (job $80 = READ,
- * logical block of the current partition). $3B00 track, $3B01 sector, $3B03 count,
- * $3B04 result; CRCs from $3C00 (low) and $3D00 (high) */
-#define A(x) (u8)(x), (u8)((x) >> 8)
-static int crc_code(u8 *c, int b)
-{
-    const u8 k[] = {
-        0xD8, 0xA9,0, 0x85,0xFF, 0xAD,A(0x3B03), 0x85,0xFC,
-/*0A*/  0xAD,A(0x3B00), 0x8D,A(0x2800+2*b), 0xAD,A(0x3B01), 0x8D,A(0x2801+2*b),
-        0xA9,0x80, 0x85,0x28+b, 0x58,
-/*1B*/  0xA5,0x28+b, 0x30,0xFC, 0xC9,2, 0xB0,0x56,                      /* wait, error? */
-        0xA9,0xFF, 0x85,0xFA, 0x85,0xFB, 0xA9,0, 0x85,0xF8, 0x85,0xFE, 0xA9,3+b, 0x85,0xF9,
-/*33*/  0xA4,0xFE, 0xB1,0xF8,                                           /* fetch byte, CRC */
-        0x45,0xFB, 0x85,0xFB, 0x4A,0x4A,0x4A,0x4A, 0xAA, 0x0A, 0x45,0xFA, 0x85,0xFA,
-        0x8A, 0x45,0xFB, 0x85,0xFB, 0x0A,0x0A,0x0A, 0xAA, 0x0A,0x0A, 0x45,0xFB, 0xA8,
-        0x8A, 0x2A, 0x45,0xFA, 0x85,0xFB, 0x84,0xFA,
-/*5B*/  0xE6,0xFE, 0xD0,0xD4,
-        0xA6,0xFF, 0xA5,0xFA, 0x9D,A(0x3C00), 0xA5,0xFB, 0x9D,A(0x3D00), 0xE6,0xFF,
-        0xEE,A(0x3B01), 0xC6,0xFC, 0xF0,0x03, 0x4C,A(0x380A), 0xA9,0xA5,
-/*79*/  0x8D,A(0x3B04), 0x60 };
-    memcpy(c, k, sizeof k); return sizeof k;
-}
-
 static unsigned crc16(const u8 *d, int n)
 { unsigned c = 0xFFFF; int i; while (n--) { c ^= *d++ << 8; for (i = 0; i < 8; i++) c = (c << 1 ^ (c & 0x8000 ? 0x1021 : 0)) & 0xFFFF; } return c; }
 
-/* Load a program to $3800 and check it */
-static void upload(const u8 *code, int len)
+/* Load a program or data to the drive RAM and check it */
+static void upload(int adr, const u8 *code, int len)
 {
-    u8 back[512]; int k, m;
+    u8 back[1024]; int k, m;
     for (k = 0; k < len; k += m) {
         m = len - k > 32 ? 32 : len - k;
         while (m > 1 && code[k + m - 1] == 13) m--;         /* a CR at the end would get lost */
-        mem_write(0x3800 + k, code + k, m);
+        mem_write(adr + k, code + k, m);
     }
-    for (k = 0; k < len; k += 32) mem_read(0x3800 + k, back + k, len - k > 32 ? 32 : len - k);
+    for (k = 0; k < len; k += 32) mem_read(adr + k, back + k, len - k > 32 ? 32 : len - k);
     if (memcmp(code, back, len)) die("Drive code was not uploaded correctly");
 }
 
 /* ---- Fast loader ("serial 2" protocol of the stock ZoomFloppy firmware) ---- */
-static volatile DWORD beat; static u8 turbo_hdr[8]; static int turbo_on;
+static volatile DWORD beat; static u8 turbo_hdr[8];
 static DWORD WINAPI watchdog(LPVOID x)
 {
     (void)x;
@@ -731,7 +720,7 @@ static void turbo_start(void)
     close_channel(); table_open();
 #define T(b) if (tbuf == b) { c = turbo_##b; len = sizeof turbo_##b; }
     T(20) else T(16) else T(12) else T(8) else die("Fast loader: unexpected buffer %d", tbuf);
-    upload(c, len);
+    upload(0x3800, c, len);
     mem_read(0x2800 + 2 * tbuf, turbo_hdr, 8);
     if (!dog) { dog = 1; CreateThread(NULL, 0, watchdog, NULL, 0, NULL); }
     beat = GetTickCount();
@@ -846,47 +835,62 @@ static int do_speed(void)
     return 0;
 }
 
-/* Get the CRCs of n blocks from track t, sector s (all on the same track) */
-static int drive_crc(int t, int s, int n, unsigned *crc)
+/* ---- Fast verify: the drive calculates a CRC-16 for each block, see check.s ---- */
+static void check_load(void)
 {
-    u8 par[5], lo[128], hi[128]; int k, m, try;
+    const u8 *c; int len, i; u8 tab[512]; unsigned v; int k;
+#define C(b) if (tbuf == b) { c = check_##b; len = sizeof check_##b; }
+    C(20) else C(16) else C(12) else C(8) else die("Fast verify: unexpected buffer %d", tbuf);
+    for (i = 0; i < 256; i++) {
+        for (v = (unsigned)i << 8, k = 0; k < 8; k++) v = (v << 1 ^ (v & 0x8000 ? 0x1021 : 0)) & 0xFFFF;
+        tab[i] = (u8)v; tab[i + 256] = (u8)(v >> 8);
+    }
+    upload(0x3800, c, len);
+    upload(0x3A00, tab, 512);
+}
+
+/* Compare n blocks from track t, sector s (all on the same track) with d. Returns 0 if they
+ * are identical; otherwise crc[] contains the CRCs of the blocks on the disk. */
+static int check_blocks(int t, int s, int n, const u8 *d, unsigned *crc)
+{
+    u8 par[4], r[3], b[256]; int k, m, try; unsigned v;
     for (try = 0; try < RETRIES; try++) {
-        par[0] = (u8)t; par[1] = (u8)s; par[2] = 0; par[3] = (u8)n; par[4] = 0;
-        mem_write(0x3B00, par, 5);
+        par[0] = (u8)t; par[1] = (u8)s; par[2] = (u8)n; par[3] = 0;
+        mem_write(0x3E00, par, 4);
         long_command((const u8 *)"M-E\x00\x38", 5, "Checking");
-        mem_read(0x3B04, par, 1);
-        if (par[0] == 0xA5) break;
+        mem_read(0x3E03, r, 3);
+        if (r[0] == 0xA5) break;
         Sleep(300);
     }
-    if (try == RETRIES) return fail("Checking from track %d, sector %d: drive error $%02X", t, s, par[0]);
+    if (try == RETRIES) die("Checking from track %d, sector %d: drive error $%02X", t, s, r[0]);
+    for (k = 0; k < n; k++) { v = crc16(d + k * BLOCK, BLOCK); b[k] = (u8)v; b[n + k] = (u8)(v >> 8); }
+    if (crc16(b, 2 * n) == (unsigned)(r[2] << 8 | r[1])) return 0;
     for (k = 0; k < n; k += 64) {
         m = n - k > 64 ? 64 : n - k;
-        mem_read(0x3C00 + k, lo + k, m); mem_read(0x3D00 + k, hi + k, m);
+        mem_read(0x3C00 + k, b + k, m); mem_read(0x3D00 + k, b + n + k, m);
     }
-    for (k = 0; k < n; k++) crc[k] = (unsigned)hi[k] << 8 | lo[k];
-    return 0;
+    for (k = 0; k < n; k++) crc[k] = (unsigned)b[n + k] << 8 | b[k];
+    return 1;
 }
 
 static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
 {
-    u8 code[256], buf[BLOCK], hdr[2], *use; unsigned crc[128];
-    int len, i, k, m, t, s, t2, s2; long b, wrong = 0, other = 0, fl;
+    u8 buf[BLOCK], hdr[8], *use; unsigned crc[128];
+    int i, k, m, t, s, t2, s2; long b, wrong = 0, other = 0, fl;
     mem_read(0xFEA0, buf, 6);
     if (memcmp(buf, "CMD FD", 6)) die("This is not a CMD FD drive");
     for (i = 0; i < n; i++) {
         const u8 *o = d + p[i].start * 512; long cnt = nblocks(&p[i]);
         select_part(q[i].nr); close_channel();
         table_open();
-        mem_read(0x2800 + 2 * tbuf, hdr, 2);
-        len = crc_code(code, tbuf);
-        upload(code, len);
+        mem_read(0x2800 + 2 * tbuf, hdr, 8);
+        check_load();
         /* Cross-check: does the method agree with blocks that are read normally? */
         for (k = 0; k < 3; k++) {
             block_ts(&p[i], k == 0 ? 0 : k == 1 ? cnt / 2 + 1 : cnt - 1, &t, &s);
             MUST(command("U1 %d 0 %d %d", TCH + 1, t, s));
             if (receive(TCH + 1, buf, BLOCK) != BLOCK) die("Cross-check block not readable");
-            MUST(drive_crc(t, s, 1, crc));
-            if (crc[0] != crc16(buf, BLOCK)) { table_close();
+            if (check_blocks(t, s, 1, buf, crc)) { table_close();
                 die("The checksum method does not work correctly on this drive (track %d, sector %d).\n"
                     "Please use --check with --transfer=original instead.", t, s); }
         }
@@ -898,8 +902,7 @@ static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
             block_ts(&p[i], b, &t, &s);
             for (m = 1; m < 128 && b + m < cnt; m++) {      /* until end of track */
                 block_ts(&p[i], b + m, &t2, &s2); if (t2 != t) break; }
-            MUST(drive_crc(t, s, m, crc));
-            for (k = 0; k < m; k++) if (crc16(o + (b + k) * 256, 256) != crc[k]) {
+            if (check_blocks(t, s, m, o + b * BLOCK, crc)) for (k = 0; k < m; k++) if (crc16(o + (b + k) * 256, 256) != crc[k]) {
                 if (!use[b + k]) { other++; continue; }
                 if (++wrong <= 20) printf("\n  Mismatch: partition %d, track %d, sector %d\n", q[i].nr, t, s + k);
             }
@@ -907,7 +910,7 @@ static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
         }
         free(use);
         if (i == n - 1) break;              /* at the end, show the result first */
-        mem_write(0x2800 + 2 * tbuf, hdr, 2);
+        for (k = 0; k < 8; k += 2) mem_write(0x2800 + 2 * tbuf + k, hdr + k, 2);
         tbuf = -1; table_channels = 0; MUST(command("I"));
     }
     if (wrong) printf("ERROR: %ld blocks containing data differ!\n", wrong);
@@ -917,7 +920,7 @@ static long quick_check(const u8 *d, const Part *p, const Part *q, int n)
     guard_rc = wrong ? 1 : 0;
     CreateThread(NULL, 0, guard, NULL, 0, NULL);
     /* Do not close the channels one by one (this hung on a real FD-4000): I releases them */
-    mem_write(0x2800 + 2 * tbuf, hdr, 2);
+    for (k = 0; k < 8; k += 2) mem_write(0x2800 + 2 * tbuf + k, hdr + k, 2);
     tbuf = -1; table_channels = 0;
     MUST(command("I"));
     return wrong;
@@ -1075,6 +1078,7 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
     if (probe) { restore(old); printf("Dry run: nothing was written.\n"); return 0; }
     if (!need && !confirm_ok()) { restore(old); printf("Aborted, nothing written.\n"); return 1; }
 
+    if (!nocheck) drive_verify(0);
     for (i = 0; i < n; i++) {
         long cnt = nblocks(&p[i]);
         long todo = 0;
@@ -1124,6 +1128,7 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
         }
         close_channel(); MUST(command("I"));      /* discard buffers, read the BAM again */
     }
+    drive_verify(1);
     b = 0;
     if (nocheck) printf("Written, but not verified.\n"); else if (turbo) b = quick_check(d, p, q, n);
     else b = compare(d, p, q, n, use, ucnt);
