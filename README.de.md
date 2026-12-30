@@ -146,7 +146,7 @@ Gemessen an einer FD-4000 mit ED-Diskette:
 | Schreiben | 76 min (12800 Blöcke) | rund 11 min (10631 Blöcke) |
 | Vergleichen | 78 min | rund 7 min |
 
-An einer FD-2000 dauert eine komplette HD-Diskette (6400 Blöcke) mit Schreiben und Prüfen rund 11 Minuten.
+An einer FD-2000 wurde eine komplette HD-Diskette (6400 Blöcke) mit Version 2.7 in 5:59 geschrieben und in 1:54 geprüft (ohne Formatieren).
 
 ## Stand
 
@@ -155,7 +155,7 @@ An einer FD-2000 dauert eine komplette HD-Diskette (6400 Blöcke) mit Schreiben 
 | Schnelllader (`--speed-test`) | ja | ja | ja |
 | Schreiben und Prüfen, eine Native-Partition | ja (ED) | ja (HD) | ja |
 | Diskette als Image einlesen | noch nicht bestätigt | ja (HD), identisch mit dem Original-Image | ja |
-| Automatisches Formatieren | ja (ED) | noch nicht bestätigt | ja |
+| Automatisches Formatieren | ja (ED) | ja (HD) | ja |
 | `fdformat` | noch nicht bestätigt | noch nicht bestätigt | ja |
 | DD- und 1581-Disketten, 1581-Partitionen | noch nicht bestätigt | noch nicht bestätigt | ja |
 | Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | noch nicht bestätigt | ja |
