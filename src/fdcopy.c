@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.11"
+#define VERSION "2.12"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -72,7 +72,16 @@ static void show_trace(void)
 }
 
 /* The first Ctrl+C ends gracefully, the second one immediately (if the drive hangs) */
-static BOOL WINAPI on_ctrl(DWORD t) { (void)t; if (stop) ExitProcess(3); stop = 1; return TRUE; }
+/* Hide the cursor while a progress line is updated, otherwise it jumps around */
+static int cursor_hidden;
+static void cursor(int show)
+{
+    CONSOLE_CURSOR_INFO ci; HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (show == !cursor_hidden || !GetConsoleCursorInfo(h, &ci)) return;    /* fails if redirected */
+    ci.bVisible = show; SetConsoleCursorInfo(h, &ci); cursor_hidden = !show;
+}
+
+static BOOL WINAPI on_ctrl(DWORD t) { (void)t; if (stop) { cursor(1); ExitProcess(3); } stop = 1; return TRUE; }
 
 static volatile LONG guard_rc = -1;
 static DWORD WINAPI guard(LPVOID x)
@@ -80,7 +89,7 @@ static DWORD WINAPI guard(LPVOID x)
     (void)x; Sleep(20000);
     printf("\nThe drive does not respond during cleanup. The result above is still valid.\n"
            "Please remove the disk and power-cycle the drive.\n");
-    fflush(stdout); ExitProcess((UINT)guard_rc); return 0;
+    fflush(stdout); cursor(1); ExitProcess((UINT)guard_rc); return 0;
 }
 
 static int fail(const char *f, ...)
@@ -91,7 +100,7 @@ static void close_channel(void)
 
 static int turbo_on; static void drive_verify(int on);
 static void finish(int rc)
-{ if (drv_ok) { close_channel(); if (!turbo_on) drive_verify(1); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
+{ cursor(1); if (drv_ok) { close_channel(); if (!turbo_on) drive_verify(1); p_drvclose(drv); drv_ok = 0; } fflush(stdout); exit(rc); }
 
 static void clock_stop(void);
 static void die(const char *f, ...)
@@ -413,7 +422,7 @@ static void progress(const char *what, int nr, long i, long n)     /* i = blocks
 {
     DWORD now = GetTickCount(); long rest; char bar[BAR + 1]; int k;
     if (no_progress) return;
-    if (!i) { t0 = now; tlast = now; return; }
+    if (!i) { t0 = now; tlast = now; cursor(0); return; }
     if (now - tlast < 500 && i != n) return;
     tlast = now;
     rest = (long)((double)(now - t0) / i * (n - i) / 1000);
@@ -424,6 +433,7 @@ static void progress(const char *what, int nr, long i, long n)     /* i = blocks
     if (i == n) printf("\r%78s\r  Partition %d %s: %ld blocks in %ld:%02ld\n", "",
                        nr, what, n, (long)(now - t0) / 60000, (long)(now - t0) / 1000 % 60);
     fflush(stdout);
+    if (i == n) cursor(1);
 }
 
 static void info_usage(const Part *p, int n, const u8 *d)
@@ -548,11 +558,11 @@ static void clock_start(void)
 {
     clock_t0 = GetTickCount();
     if (no_progress) return;
-    clock_on = clock_busy = 1;
+    cursor(0); clock_on = clock_busy = 1;
     CreateThread(NULL, 0, clock_run, NULL, 0, NULL);
 }
 static void clock_stop(void)
-{ int k; clock_on = 0; for (k = 0; k < 100 && clock_busy; k++) Sleep(10); }
+{ int k; clock_on = 0; for (k = 0; k < 100 && clock_busy; k++) Sleep(10); cursor(1); }
 
 static void long_command(const u8 *cmd, int n, const char *what);
 /* Format with time display; returns after the drive has reported success */
@@ -733,7 +743,7 @@ static DWORD WINAPI watchdog(LPVOID x)
             printf("\n\nERROR: The fast loader no longer responds.\n"
                    "Please remove the disk, power-cycle the drive and briefly unplug the ZoomFloppy.\n"
                    "Then continue with --transfer=original.\n");
-            fflush(stdout); ExitProcess(4);
+            fflush(stdout); cursor(1); ExitProcess(4);
         }
     }
     return 0;

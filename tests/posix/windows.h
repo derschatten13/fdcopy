@@ -29,3 +29,8 @@ static DWORD GetTickCount(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,
 typedef void*LPVOID;typedef unsigned UINT;
 #define ExitProcess(c) _exit(c)
 static int CreateThread(void*a,int b,DWORD(*f)(void*),void*p,int c,void*d){pthread_t t;return pthread_create(&t,0,(void*(*)(void*))f,p);}
+typedef struct{DWORD dwSize;BOOL bVisible;}CONSOLE_CURSOR_INFO;
+#define STD_OUTPUT_HANDLE 0
+#define GetStdHandle(x) ((void)(x),(HANDLE)0)
+#define GetConsoleCursorInfo(h,c) ((void)(h),(c)->bVisible=1,0)
+#define SetConsoleCursorInfo(h,c) (void)(h)
