@@ -1,0 +1,188 @@
+# fdcopy
+
+*[Deutsche Anleitung](README.de.md)*
+
+Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFloppy** (xum1541) and
+[OpenCBM](https://github.com/OpenCBM/OpenCBM) on Windows, in the style of `d64copy`.
+
+- Writes and reads complete `.d1m`, `.d2m`, `.d4m` and `.d81` images.
+- **No 2.88 MB PC floppy drive needed:** the FD drive does the reading and writing.
+- **Built-in fast loader**, about 7 KB/s over the serial cable. It runs in the drive's RAM and works with the
+  stock ZoomFloppy firmware.
+- **Fast verify:** the drive calculates the checksums itself, so the data is not sent back over the cable.
+- Formats the disk automatically if its layout does not match the image.
+
+> **Warning:** when writing, the disk is overwritten or formatted **without asking**. Use `--ask` to get a
+> confirmation prompt, and write-protect disks you care about.
+
+## Requirements
+
+- Windows, 64 bit
+- [OpenCBM](https://opencbm.trikaliotis.net/) 0.4.99.104 (64 bit) with a working WinUSB driver for the ZoomFloppy
+- CMD FD-2000 or FD-4000. ED disks (`.d4m`) need an FD-4000.
+- For the fast loader, the FD should be the only device on the serial bus.
+
+## Installation
+
+Download [`bin/fdcopy.exe`](bin/fdcopy.exe) and copy it anywhere, for example to `C:\Program Files\opencbm`.
+The program is not signed, so Windows may show a warning at the first start.
+
+Test the connection. This does not write any data to the disk (12 is the device number of the drive):
+
+```
+fdcopy -S 12
+```
+
+## Usage
+
+```
+fdcopy [OPTION]... SOURCE TARGET
+```
+
+One of `SOURCE` and `TARGET` is an image file, the other one is a device number (4-30).
+
+| Task | Command |
+|---|---|
+| Write an image and verify it | `fdcopy game.d4m 12` |
+| Read a disk into an image | `fdcopy 12 backup.d4m` |
+| Show partitions and files of an image | `fdcopy -i game.d4m` |
+| Show the partitions of a disk | `fdcopy -i 12` |
+| Compare a disk with an image | `fdcopy -c game.d4m 12` |
+| Test the fast loader | `fdcopy -S 12` |
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `-h`, `--help` | show the help |
+| `-V`, `--version` | show the version |
+| `-@`, `--adapter=plugin:bus` | OpenCBM plugin and bus to use |
+| `-q`, `--quiet` | errors only |
+| `-n`, `--no-progress` | no progress display |
+| `-i`, `--info` | show the contents of an image or the partitions of a disk |
+| `-c`, `--check` | compare a disk with an image |
+| `-S`, `--speed-test` | test the fast loader without touching the disk contents |
+| `-t`, `--transfer=MODE` | `auto` (default, same as `serial2`), `serial2`/`s2` (fast loader), `original` (slow, standard protocol) |
+| `-r`, `--retry-count=COUNT` | number of retries (default 3) |
+| `-b`, `--bam-only` | write allocated blocks only, see below |
+| `-f`, `--format` | always format before writing |
+| `-N`, `--no-verify` | do not verify after writing |
+| `-a`, `--ask` | ask before writing |
+| `-d`, `--dry-run` | check everything, but do not write |
+| `-I`, `--ignore-errors` | replace unreadable blocks by empty ones when reading |
+| `-p`, `--partition=N` | write or check only partition N of the image |
+| `-P`, `--target-partition=N` | use partition N of the disk instead |
+| `-R`, `--resume=BLOCK` | resume an aborted write (needs `-p`) |
+| `-L`, `--library=PATH` | use this `opencbm.dll` |
+
+Note that `-d` and `-i` have a different meaning than in `d64copy`.
+
+### When is the disk formatted?
+
+| Disk | Action |
+|---|---|
+| unformatted | formatted, then written |
+| partitions differ from the image (number, type or size) | formatted, then written |
+| partitions match the image | written directly |
+
+Only the layout matters, not the files on the disk. With `-p`, the disk is never formatted.
+
+### BAM-only copy
+
+`-b` skips blocks that are marked free and saves time on images that are not full. **Do not use it for disks that
+keep data outside the directory.** Check first: `fdcopy -i` must report
+`0 blocks marked free still contain data` for every partition.
+
+### Exit codes
+
+`0` success, `1` differences or unreadable blocks (or not confirmed with `--ask`), `2` error, `3` aborted,
+`4` the drive stopped responding.
+
+## Speed
+
+Measured on an FD-4000 with an ED disk:
+
+| | Standard protocol | fdcopy fast loader |
+|---|---|---|
+| Transfer rate | about 0.7 KB/s | about 7 KB/s |
+| Write | 76 min (12800 blocks) | about 11 min (10631 blocks) |
+| Compare | 78 min | about 7 min |
+
+## Status
+
+| Function | Real FD-4000 (DOS V1.40) | Simulation |
+|---|---|---|
+| Format and write an ED disk with one Native partition | yes | yes |
+| Fast loader (writing) and fast verify | yes | yes |
+| Reading a disk with the fast loader | not yet confirmed | yes |
+| DD, HD and 1581 disks, four 1581 partitions | not yet confirmed | yes |
+| Creating custom or mixed partition layouts | **expected to fail**, see below | yes |
+| FD-2000 | not yet confirmed | - |
+
+Reports are welcome.
+
+### Known limitations
+
+- **Custom partition layouts:** layouts other than one full-size Native partition or only 1581 partitions are
+  created by writing the system area of the disk directly. Reading that area failed with error `$04` on a real
+  FD-4000, so please create such partitions with the CMD FD-TOOLS first. If they match, fdcopy writes them
+  without formatting.
+- **System area:** partition contents are copied block by block, but the system area is not. When reading a disk, it
+  is rebuilt from the partition list.
+- **Copy protection** is not supported, only the logical blocks of the partitions.
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| `ZoomFloppy not found` | Plug it in and check the WinUSB driver ([Zadig](https://zadig.akeo.ie/) can install it). |
+| `20,READ ERROR` on track 1, `74,DRIVE NOT READY` | Is the disk spinning? Is it the right type (DD/HD/ED)? Try another disk. Old drives may need cleaning. |
+| `26,WRITE PROTECT ON` or `The disk is write protected` | Remove the write protection. |
+| `The fast loader no longer responds` | Remove the disk, power-cycle the drive, replug the ZoomFloppy. Disconnect other drives or use `-t original`. |
+
+In case of an error, fdcopy prints the last steps of the communication with the drive. Please include them in bug
+reports.
+
+## How it works
+
+- Blocks are read and written by logical track and sector inside a partition, with the drive's job queue
+  (`$80` read, `$90` write), as documented in the CMD FD manual.
+- The fast loader is uploaded to free drive RAM at `$3800` and started with `M-E`. It uses the `serial2` protocol
+  that the stock xum1541 firmware already supports. Every packet of up to four blocks carries a checksum.
+- To verify, a small program in the drive calculates a CRC-16 for each block; only the CRCs are transferred. Before
+  that, three blocks are cross-checked with normal reads.
+
+## Building
+
+Only needed if you want to change something:
+
+```
+make -C src            # needs mingw-w64 (x86_64-w64-mingw32-gcc)
+make -C src turbo      # after changing turbo.s; needs cc65 and Python 3
+```
+
+Tests run on Linux without hardware (gcc; `pip install py65` for the loader simulation):
+
+```
+python3 tests/run-tests.py
+```
+
+| Path | Contents |
+|---|---|
+| `src/fdcopy.c` | the program |
+| `src/turbo.s` | fast loader, 65C02 code for the drive |
+| `src/turbo_inc.h` | assembled fast loader, generated by `src/mkturbo.py` |
+| `tests/` | simulated drive and tests |
+| `bin/fdcopy.exe` | ready-to-use Windows program |
+
+## License and credits
+
+GNU General Public License, version 2 or later, see [LICENSE](LICENSE). This is the license that OpenCBM uses.
+
+- The send and receive routines of the fast loader are derived from [OpenCBM](https://github.com/OpenCBM/OpenCBM),
+  copyright 1999 Michael Klein (BSD license, notice in [`src/turbo.s`](src/turbo.s)).
+- The port assignment of the FD drives was taken from the source of the [VICE](https://vice-emu.sourceforge.io/)
+  emulator.
+- The program was developed with the help of Claude (Anthropic).
+
+fdcopy is not affiliated with CMD or the OpenCBM project. It comes without any warranty: keep backups of your disks.

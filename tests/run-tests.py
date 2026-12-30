@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Tests for fdcopy on Linux, without hardware. Needs gcc; the loader simulation needs py65."""
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+here = os.path.dirname(os.path.abspath(__file__))
+src = os.path.join(here, "..", "src")
+FORMATS = {"d1m": (829440, 0x0C8000), "d2m": (1658880, 0x190000), "d4m": (3317760, 0x320000)}
+failed = 0
+
+
+def report(name, ok):
+    global failed
+    failed += not ok
+    print("%-52s %s" % (name, "ok" if ok else "FAILED"), flush=True)
+
+
+def image(ext, parts, rnd):
+    """parts: (number, type, start, size) in 512 byte blocks"""
+    size, sysoff = FORMATS[ext]
+    d = bytearray(size)
+    d[sysoff + 0x5F0:sysoff + 0x600] = b"CMD FD SERIES   "
+    for nr, typ, start, n in [(0, 255, 0, 0)] + parts:
+        o = sysoff + 0x800 + nr * 32
+        d[o + 2] = typ
+        d[o + 5:o + 21] = (b"SYSTEM" if nr == 0 else b"PARTITION %d" % nr).ljust(16, b"\xa0")
+        d[o + 21:o + 24] = start.to_bytes(3, "big")
+        d[o + 29:o + 32] = n.to_bytes(3, "big")
+        used = {2: 683, 3: 1366}.get(typ, n * 2) * 256      # 1541/1571 do not use the last block(s)
+        d[start * 512:start * 512 + used] = rnd.randbytes(used)
+    return bytes(d), sysoff
+
+
+def main():
+    rnd = random.Random(1)
+    with tempfile.TemporaryDirectory() as tmp:
+        exe, lib, disk = (os.path.join(tmp, x) for x in ("fdcopy", "fake.so", "disk"))
+        subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", "-I" + os.path.join(here, "posix"),
+                               "-o", exe, os.path.join(src, "fdcopy.c"), "-ldl", "-lpthread"])
+        subprocess.check_call(["gcc", "-O1", "-w", "-shared", "-fPIC", "-Wl,-Bsymbolic", "-o", lib,
+                               os.path.join(here, "fake_opencbm.c")])
+
+        def run(*args, **env):
+            e = dict(os.environ, FAKE_IMG=disk, ASAN_OPTIONS="detect_leaks=0", **{k: str(v) for k, v in env.items()})
+            p = subprocess.run([exe, "-n", "-L", lib, *args], env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=300)
+            return p.returncode, p.stdout.decode("latin-1")
+
+        def put(data):
+            with open(disk, "wb") as f:
+                f.write(data)
+
+        layouts = {"native.d4m": [(1, 1, 0, 6400)], "1581.d4m": [(i + 1, 4, i * 1600, 1600) for i in range(4)],
+                   "mixed.d4m": [(1, 2, 0, 342), (2, 3, 342, 684), (5, 1, 1026, 1280), (6, 4, 2306, 1600)],
+                   "native.d2m": [(1, 1, 0, 3200)], "1581.d1m": [(1, 4, 0, 1600)]}
+        for name, parts in layouts.items():
+            data, sysoff = image(name[-3:], parts, rnd)
+            img, back = os.path.join(tmp, name), os.path.join(tmp, "back." + name[-3:])
+            with open(img, "wb") as f:
+                f.write(data)
+            put(bytes(len(data)))
+            rc, _ = run(img, "8", FAKE_TERR=50)
+            report("format, write and verify " + name, rc == 0 and open(disk, "rb").read()[:sysoff] == data[:sysoff])
+            if os.path.exists(back):
+                os.remove(back)
+            rc, _ = run("8", back, FAKE_TERR=50)
+            report("read " + name, rc == 0 and open(back, "rb").read()[:sysoff] == data[:sysoff])
+        img = os.path.join(tmp, "native.d4m")
+        good = open(img, "rb").read()
+        put(good[:1000000] + bytes([good[1000000] ^ 1]) + good[1000001:])
+        rc, out = run("-c", img, "8")
+        report("check finds a single wrong byte", rc == 1 and "Mismatch: partition 1, track 16, sector 66" in out)
+        put(good)
+        before = open(disk, "rb").read()
+        rc, out = run("-d", os.path.join(tmp, "1581.d4m"), "8")
+        report("dry run writes nothing", rc == 0 and open(disk, "rb").read() == before)
+        rc, out = run("-d", img, "8", FAKE_NOTREADY=2)
+        report("drive that is not ready is not reformatted", rc == 0 and "FORMATTED" not in out)
+        rc, out = run(img, "8", FAKE_WP=1)
+        report("write protect is reported", rc == 2 and "write protected" in out)
+        d81 = os.path.join(tmp, "x.d81")
+        with open(d81, "wb") as f:
+            f.write(rnd.randbytes(819200))
+        put(bytes(819200))
+        rc, _ = run(d81, "8")
+        report("write and verify d81", rc == 0 and open(disk, "rb").read() == open(d81, "rb").read())
+    try:
+        import py65  # noqa: F401
+    except ImportError:
+        print("py65 is not installed, skipping the fast loader simulation")
+    else:
+        for buf in (20, 16, 12, 8):
+            p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf)], stdout=subprocess.PIPE)
+            report("fast loader simulation, buffer %d" % buf, p.returncode == 0)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
