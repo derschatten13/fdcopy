@@ -157,7 +157,8 @@ A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) an
 | Automatic formatting | yes (ED) | yes (HD) | yes |
 | `fdformat` | yes (HD, ED, 1581 format) | yes (HD, 1581 format) | yes |
 | `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
-| CMD DD disks (`.d1m`), 1581 partitions | not yet confirmed | not yet confirmed | yes |
+| CMD DD disks (`.d1m`), one Native partition | formatted, read, written and verified (nearly empty disk) | not yet confirmed | yes |
+| 1581 partitions | not yet confirmed | not yet confirmed | yes |
 | Creating custom or mixed partition layouts | **expected to fail**, see below | not yet confirmed | yes |
 
 Reports are welcome.
