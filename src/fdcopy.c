@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.17"
+#define VERSION "2.18"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -627,8 +627,12 @@ static void mem_read(int adr, u8 *d, int n)
 #define TCH 3                 /* channels 3-6 reserve four adjacent buffers */
 static int tbuf = -1;
 
+/* Do not close the channels one by one: that hung on a real FD-2000 and FD-4000. I releases them
+ * all; its result does not matter here, a new partition may still be unformatted. */
 static void table_close(void)
-{ int i; if (tbuf >= 0) for (i = 0; i < 4; i++) p_close(drv, dev, (u8)(TCH + i)); tbuf = -1; table_channels = 0; }
+{
+    if (tbuf >= 0) { tbuf = -1; table_channels = 0; command("I"); drain(); }
+}
 
 static void table_open(void)
 {
