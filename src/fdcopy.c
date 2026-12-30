@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.16"
+#define VERSION "2.17"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -697,13 +697,19 @@ static void upload(int adr, const u8 *code, int len);
 static void sys_job(int write, int rel, u8 *d)
 {
     u8 c[] = { 0xD8, 0x58, 0xA2, 0, 0xA9, 0, 0x95, 0x28, 0xB5, 0x28, 0x30, 0xFC, 0x8D, 0x00, 0x3E, 0x60 };
-    u8 h[2], v, size, first, last; int i, k;
+    u8 h[2], v, size, first, last, part[64]; int i, k;
     mem_read(0x2F01, &size, 1); mem_read(0x2F22, &first, 1); mem_read(0x2F23, &last, 1);
     k = size == 3;                                  /* physical sectors: 2 = 512, 3 = 1024 bytes */
     if ((size != 2 && size != 3) || first != 1 || last != 10 * (k ? last / 10 : 1) || !last || (rel & 1))
         die("System area: unexpected sector format (%d, %d-%d), nothing changed", size, first, last);
-    if (write) for (i = 0; i < 4; i++) {
-        MUST(command("B-P %d 0", TCH + i)); MUST(send_data(TCH + i, d + i * 256, 256));
+    if (write) {
+        for (i = 0; i < 1024; i += 256) {
+            MUST(command("B-P %d 0", TCH + i / 256)); MUST(send_data(TCH + i / 256, d + i, 256));
+        }
+        for (i = 0; i < 1024; i += 64) {            /* never write anything unchecked */
+            mem_read(0x300 + tbuf * 256 + i, part, 64);
+            if (memcmp(part, d + i, 64)) die("System area: data did not arrive correctly, not written");
+        }
     }
     h[0] = 80; h[1] = (u8)(first + (rel >> k));  mem_write(0x2800 + 2 * tbuf, h, 2);
     v = 0;                                      mem_write(0x2840 + tbuf, &v, 1);    /* side */
@@ -718,10 +724,8 @@ static void sys_job(int write, int rel, u8 *d)
     MUST(drain());
     mem_read(0x3E00, &v, 1);
     if (v > 1) die("System area (%s): drive error $%02X", write ? "writing" : "reading", v);
-    if (!write) for (i = 0; i < 4; i++) {
-        MUST(command("B-P %d 0", TCH + i));
-        if (receive(TCH + i, d + i * 256, 256) != 256) die("System area not readable");
-    }
+    /* Not via the channels: once 256 bytes were written to one, it only returns a single byte */
+    if (!write) for (i = 0; i < 1024; i += 64) mem_read(0x300 + tbuf * 256 + i, d + i, 64);
 }
 
 static void sys_check(u8 *a);
