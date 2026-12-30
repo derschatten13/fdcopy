@@ -161,7 +161,7 @@ Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft 
 | `fdformat` | ja (HD, ED, 1581-Format) | ja (HD, 1581-Format) | ja |
 | `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |
 | CMD-DD-Disketten (`.d1m`), eine Native-Partition | formatiert, eingelesen, geschrieben und geprüft (fast leere Diskette) | noch nicht bestätigt | ja |
-| 1581-Partitionen | noch nicht bestätigt | noch nicht bestätigt | ja |
+| `.d81` in 1581-Partitionen (`-P`) | ja (HD, beide Partitionen) | noch nicht bestätigt | ja |
 | Eigene oder gemischte Partitionen anlegen | **klappt voraussichtlich nicht**, siehe unten | noch nicht bestätigt | ja |
 
 Rückmeldungen sind willkommen.

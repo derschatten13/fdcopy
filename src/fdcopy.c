@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.13"
+#define VERSION "2.14"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -1117,11 +1117,14 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
     for (i = 0; i < n; i++) {
         int nr = to >= 0 ? to : p[i].nr;
         for (j = 0; j < nd && dk[j].nr != nr; j++) ;
-        if (j == nd) die("Partition %d is missing on the disk.\nPlease create it with the CMD FD-TOOLS: "
-                         "type %s, %ld blocks.%s", nr, tname(p[i].type), p[i].size * 2,
-                         n == 1 ? "\nOr select a target partition with --target-partition=N." : "");
+        if (j == nd) {
+            printf("Currently on the disk:\n"); show(dk, nd); ntrace = 0;
+            die("There is no partition %d on the disk. Nothing was changed.\n"
+                "The image needs a partition of type %s with %ld blocks.%s", nr, tname(p[i].type), p[i].size * 2,
+                n == 1 ? " Select it with --target-partition=N." : "");
+        }
         if (dk[j].type != p[i].type || dk[j].size != p[i].size)
-            die("Partition %d does not match: image %s/%ld blocks, disk %s/%ld blocks", nr,
+            ntrace = 0, die("Partition %d does not match: image %s/%ld blocks, disk %s/%ld blocks", nr,
                 tname(p[i].type), p[i].size * 2, tname(dk[j].type), dk[j].size * 2);
         q[m++] = dk[j];
     }

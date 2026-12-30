@@ -131,6 +131,15 @@ def main():
         put(bytes(819200))
         rc, _ = run(d81, "8")
         report("write and verify d81", rc == 0 and open(disk, "rb").read() == open(d81, "rb").read())
+        put(bytes(FORMATS["native.d2m".split(".")[1]][0]))
+        run("-t", "hd8", "8", "TEST,01", prog=fmt)
+        before = open(disk, "rb").read()
+        rc, out = run("-P", "4", d81, "8")
+        report("missing partition is reported", rc == 2 and "no partition 4" in out and open(disk, "rb").read() == before)
+        rc, out = run("-P", "2", d81, "8")
+        now = open(disk, "rb").read()
+        report("write d81 to a 1581 partition", rc == 0 and now[819200:1638400] == open(d81, "rb").read()
+               and now[:819200] == before[:819200] and now[1638400:] == before[1638400:])
     try:
         import py65  # noqa: F401
     except ImportError:
