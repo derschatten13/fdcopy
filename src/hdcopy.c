@@ -12,7 +12,7 @@
 #define HDCOPY
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define HDVERSION "0.10"
+#define HDVERSION "0.11"
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }

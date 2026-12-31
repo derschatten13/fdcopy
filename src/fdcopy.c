@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.20"
+#define VERSION "2.21"
 /* HD: the drive is a CMD HD. fdcopy and fdformat only accept an FD, hdcopy only an HD; with ANYDRIVE
  * defined (cmdread, cmdwrite), check_drive() detects the drive. */
 #if defined ANYDRIVE
@@ -731,8 +731,10 @@ static DWORD WINAPI step_watch(LPVOID x)
 {
     (void)x;
     for (;;) {
+        DWORD end;
         Sleep(500);
-        if (step_end && (int)(GetTickCount() - step_end) > 0) {
+        end = step_end;                 /* read it only once: the main thread may clear it now */
+        if (end && (int)(GetTickCount() - end) > 0) {
             fflush(stdout);
             fprintf(stderr, "\nERROR: No progress while %s.\n"
                     "Please power-cycle the drive%s.\n", step_name, HD ? "" : " (remove the disk before)");
@@ -846,8 +848,10 @@ static DWORD WINAPI watchdog(LPVOID x)
 {
     (void)x;
     for (;;) {
+        DWORD last;
         Sleep(1000);
-        if (beat && GetTickCount() - beat > 20000) {
+        last = beat;                    /* read it only once: the main thread may clear it now */
+        if (last && (int)(GetTickCount() - last) > 20000) {
             printf("\n\nERROR: The fast loader no longer responds.\n"
                    "Please remove the disk, power-cycle the drive and briefly unplug the ZoomFloppy.\n"
                    "Then continue with --transfer=original.\n");
