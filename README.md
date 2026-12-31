@@ -1,235 +1,303 @@
 # fdcopy
 
-*[Deutsche Anleitung](README.de.md)*
+*[English documentation](README.en.md)*
 
-Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFloppy** (xum1541) and
-[OpenCBM](https://github.com/OpenCBM/OpenCBM) on Windows, in the style of `d64copy`.
+Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit einem **ZoomFloppy** (xum1541) und
+[OpenCBM](https://github.com/OpenCBM/OpenCBM) unter Windows, im Stil von `d64copy`.
 
-- Writes and reads complete `.d1m`, `.d2m`, `.d4m` and `.d81` images.
-- **No 2.88 MB PC floppy drive needed:** the FD drive does the reading and writing.
-- **Built-in fast loader**, about 7 KB/s over the serial cable. It runs in the drive's RAM and works with the
-  stock ZoomFloppy firmware.
-- **Fast verify:** the drive calculates the checksums itself, so the data is not sent back over the cable.
-- Formats unformatted disks automatically.
-- Includes **`fdformat`** to format empty disks.
+- Schreibt und liest komplette Images: `.d1m`, `.d2m`, `.d4m` und `.d81`.
+- **Kein 2,88-MB-Laufwerk am PC nötig:** Das FD-Laufwerk liest und schreibt selbst.
+- **Eingebauter Schnelllader** mit rund 7 KB/s über das serielle Kabel. Er läuft im Speicher des Laufwerks und
+  funktioniert mit der Original-Firmware des ZoomFloppy.
+- **Schnelle Prüfung:** Das Laufwerk berechnet die Prüfsummen selbst, die Daten müssen nicht zurück über das Kabel.
+- Formatiert unformatierte Disketten automatisch.
+- Enthält **`fdformat`** zum Formatieren leerer Disketten.
 
-> **Warning:** when writing, a disk with a matching layout is overwritten **without asking**. Use `--ask` to get a
-> confirmation prompt, and write-protect disks you care about. `fdformat` erases the disk without asking.
+> **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
+> `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
+> löscht die Diskette ohne Rückfrage.
 
-## Requirements
+## Voraussetzungen
 
-- Windows, 64 bit
-- [OpenCBM](https://opencbm.trikaliotis.net/) 0.4.99.104 (64 bit) with a working WinUSB driver for the ZoomFloppy
-- CMD FD-2000 or FD-4000. ED disks (`.d4m`) need an FD-4000.
-- For the fast loader, the FD should be the only device on the serial bus.
+- Windows, 64 Bit
+- [OpenCBM](https://opencbm.trikaliotis.net/) 0.4.99.104 (64 Bit) mit funktionierendem WinUSB-Treiber für den
+  ZoomFloppy
+- CMD FD-2000 oder FD-4000. ED-Disketten (`.d4m`) gehen nur mit der FD-4000.
+- Für den Schnelllader sollte nur das FD-Laufwerk am seriellen Bus hängen.
 
 ## Installation
 
-Download [`bin/fdcopy.exe`](bin/fdcopy.exe) and [`bin/fdformat.exe`](bin/fdformat.exe) and copy them anywhere, for example to `C:\Program Files\opencbm`.
-The programs are not signed, so Windows may show a warning at the first start.
+[`bin/fdcopy.exe`](bin/fdcopy.exe) und [`bin/fdformat.exe`](bin/fdformat.exe) herunterladen und in
+einen beliebigen Ordner kopieren, zum Beispiel nach
+`C:\Program Files\opencbm`. Die Programme sind nicht signiert, deshalb kann Windows beim ersten Start warnen.
 
-Test the connection. This does not write any data to the disk (12 is the device number of the drive):
+Danach die Verbindung testen. Das schreibt keine Daten auf die Diskette (12 ist die Gerätenummer des Laufwerks):
 
 ```
 fdcopy -S 12
 ```
 
-## Usage
+## Beispiele
+
+In allen Beispielen ist `12` die Gerätenummer des Laufwerks. Enthält ein Dateiname Leerzeichen, gehört er in
+Anführungszeichen.
+
+### Schreiben
 
 ```
-fdcopy [OPTION]... SOURCE TARGET
+fdcopy "Mein Spiel.d2m" 12            HD-Image auf Diskette schreiben und prüfen
+fdcopy "Mein Spiel.d4m" 12            ED-Image schreiben (nur FD-4000)
+fdcopy disk1.d81 12                   D81 auf eine DD-Diskette schreiben
+fdcopy --ask spiel.d2m 12             vor dem Überschreiben nachfragen
+fdcopy --format spiel.d2m 12          Diskette immer zuerst neu formatieren, ohne Rückfrage
+fdcopy --dry-run spiel.d2m 12         nur nachsehen, was passieren würde
 ```
 
-One of `SOURCE` and `TARGET` is an image file, the other one is a device number (4-30).
+Unformatierte Disketten formatiert `fdcopy` selbst, `fdformat` ist dafür nicht nötig.
 
-| Task | Command |
+### Lesen
+
+```
+fdcopy 12 sicherung.d2m               HD-Diskette als Image sichern
+fdcopy 12 sicherung.d4m               ED-Diskette als Image sichern (nur FD-4000)
+fdcopy 12 sicherung.d81               1581-Diskette als Image sichern
+fdcopy -I 12 rest.d2m                 beschädigte Diskette, unlesbare Blöcke bleiben leer
+```
+
+Es wird immer die ganze Diskette gelesen, mit allen Partitionen.
+
+### Formatieren
+
+```
+fdformat -t hdn 12 "MEINE DISK,01"    HD, eine große Native-Partition
+fdformat -t hd8 12 "MEINE DISK,01"    HD, zwei 1581-Partitionen
+fdformat -t edn 12 "MEINE DISK,01"    ED, eine große Native-Partition (nur FD-4000)
+fdformat -t 81 12 "MEINE DISK,01"     DD, echte 1581-Diskette
+fdformat -f -t edn 12 "MEINE DISK,01" ED-Diskette, die als HD formatiert ist, wieder als ED
+```
+
+### Ansehen und prüfen
+
+```
+fdcopy -i 12                          Partitionen der Diskette anzeigen
+fdcopy -i spiel.d4m                   Partitionen und Dateien eines Images anzeigen
+fdcopy -c spiel.d4m 12                Diskette mit dem Image vergleichen
+fdcopy -S 12                          Verbindung und Schnelllader testen
+```
+
+## Alle Befehle: fdcopy
+
+```
+fdcopy [OPTION]... QUELLE ZIEL
+```
+
+Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
+
+| Aufgabe | Befehl |
 |---|---|
-| Write an image and verify it | `fdcopy game.d4m 12` |
-| Read a disk into an image | `fdcopy 12 backup.d4m` |
-| Show partitions and files of an image | `fdcopy -i game.d4m` |
-| Show the partitions of a disk | `fdcopy -i 12` |
-| Compare a disk with an image | `fdcopy -c game.d4m 12` |
-| Test the fast loader | `fdcopy -S 12` |
+| Image schreiben und prüfen | `fdcopy spiel.d4m 12` |
+| Diskette als Image sichern | `fdcopy 12 sicherung.d4m` |
+| Partitionen und Dateien eines Images anzeigen | `fdcopy -i spiel.d4m` |
+| Partitionen einer Diskette anzeigen | `fdcopy -i 12` |
+| Diskette mit Image vergleichen | `fdcopy -c spiel.d4m 12` |
+| Schnelllader testen | `fdcopy -S 12` |
 
-### Options
+### Optionen
 
-| Option | Meaning |
+| Option | Bedeutung |
 |---|---|
-| `-h`, `--help` | show the help |
-| `-V`, `--version` | show the version |
-| `-@`, `--adapter=plugin:bus` | OpenCBM plugin and bus to use |
-| `-q`, `--quiet` | errors only |
-| `-n`, `--no-progress` | no progress bar and no clock while formatting |
-| `-i`, `--info` | show the contents of an image or the partitions of a disk |
-| `-c`, `--check` | compare a disk with an image |
-| `-S`, `--speed-test` | test the fast loader without touching the disk contents |
-| `-t`, `--transfer=MODE` | `auto` (default, same as `serial2`), `serial2`/`s2` (fast loader), `original` (slow, standard protocol) |
-| `-r`, `--retry-count=COUNT` | number of retries (default 3) |
-| `-b`, `--bam-only` | write allocated blocks only, see below |
-| `-f`, `--format` | always format before writing, without asking and without checking the disk type |
-| `-N`, `--no-verify` | do not verify after writing |
-| `-a`, `--ask` | ask before writing |
-| `-d`, `--dry-run` | check everything, but do not write |
-| `-I`, `--ignore-errors` | replace unreadable blocks by empty ones when reading |
-| `-p`, `--partition=N` | write or check only partition N of the image |
-| `-P`, `--target-partition=N` | use partition N of the disk instead |
-| `-R`, `--resume=BLOCK` | resume an aborted write (needs `-p`) |
-| `-L`, `--library=PATH` | use this `opencbm.dll` |
+| `-h`, `--help` | Hilfe anzeigen |
+| `-V`, `--version` | Version anzeigen |
+| `-@`, `--adapter=plugin:bus` | OpenCBM-Plugin und Bus auswählen |
+| `-q`, `--quiet` | nur Fehler anzeigen |
+| `-n`, `--no-progress` | kein Fortschrittsbalken, keine Uhr beim Formatieren |
+| `-i`, `--info` | Inhalt eines Images oder Partitionen einer Diskette anzeigen |
+| `-c`, `--check` | Diskette mit Image vergleichen |
+| `-S`, `--speed-test` | Schnelllader testen, ohne den Disketteninhalt anzurühren |
+| `-t`, `--transfer=MODE` | `auto` (Standard, wie `serial2`), `serial2`/`s2` (Schnelllader), `original` (langsames Standardprotokoll) |
+| `-r`, `--retry-count=COUNT` | Anzahl der Versuche (Standard 3) |
+| `-b`, `--bam-only` | nur belegte Blöcke schreiben, siehe unten |
+| `-f`, `--format` | vor dem Schreiben immer formatieren, ohne Rückfrage und ohne Prüfung der Diskettensorte |
+| `-N`, `--no-verify` | nach dem Schreiben nicht prüfen |
+| `-a`, `--ask` | vor dem Schreiben nachfragen |
+| `-d`, `--dry-run` | alles prüfen, aber nichts schreiben |
+| `-I`, `--ignore-errors` | beim Lesen unlesbare Blöcke durch leere ersetzen |
+| `-p`, `--partition=N` | nur Partition N des Images schreiben oder prüfen |
+| `-P`, `--target-partition=N` | stattdessen Partition N der Diskette benutzen |
+| `-R`, `--resume=BLOCK` | abgebrochenes Schreiben fortsetzen (braucht `-p`) |
+| `-L`, `--library=PATH` | diese `opencbm.dll` benutzen |
 
-Note that `-d` and `-i` have a different meaning than in `d64copy`.
+`-d` und `-i` haben hier eine andere Bedeutung als bei `d64copy`.
 
-### When is the disk formatted?
+### Wann wird formatiert?
 
-| Disk | Action |
+| Diskette | Was passiert |
 |---|---|
-| unformatted | formatted, then written |
-| formatted as another type (e.g. an ED disk for a `.d81` image) | refused, nothing is changed |
-| right type, but other partitions than the image (number, type or size) | **asks**, then formats and writes |
-| partitions match the image | written directly |
+| unformatiert | wird formatiert, dann beschrieben |
+| als andere Sorte formatiert (z. B. ED-Diskette bei einem `.d81`) | Abbruch, nichts wird verändert |
+| richtige Sorte, aber andere Partitionen als im Image (Nummer, Typ oder Größe) | **fragt nach**, formatiert und schreibt dann |
+| gleiche Partitionen wie im Image | wird direkt beschrieben |
 
-The type of an unformatted disk cannot be detected. Always insert the right one: DD for `.d1m` and `.d81`, HD for
-`.d2m`, ED for `.d4m`.
+Bei einer unformatierten Diskette lässt sich die Sorte nicht erkennen. Immer die richtige einlegen: DD für `.d1m` und
+`.d81`, HD für `.d2m`, ED für `.d4m`.
 
-Only the layout matters, not the files on the disk. With `-p`, the disk is never formatted.
+Es zählt nur die Aufteilung, nicht der Inhalt. Mit `-p` wird nie formatiert.
 
-### Writing D81 images to partitions
+### D81-Images in Partitionen schreiben
 
-HD and ED disks can hold two or four D81 images, one per 1581 partition. The other partitions stay unchanged:
-
-```
-fdformat -t ed8 12 "GAMES,01"
-fdcopy -P 1 first.d81 12
-fdcopy -P 2 second.d81 12
-```
-
-### BAM-only copy
-
-`-b` skips blocks that are marked free and saves time on images that are not full. **Do not use it for disks that
-keep data outside the directory.** Check first: `fdcopy -i` must report
-`0 blocks marked free still contain data` for every partition.
-
-## fdformat
+HD- und ED-Disketten fassen zwei oder vier D81-Images, eines pro 1581-Partition. Die anderen Partitionen bleiben
+unverändert:
 
 ```
-fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
+fdformat -t ed8 12 "SPIELE,01"
+fdcopy -P 1 erstes.d81 12
+fdcopy -P 2 zweites.d81 12
 ```
 
-| Type | Disk | Result |
+### Nur belegte Blöcke schreiben
+
+`-b` lässt als frei markierte Blöcke aus und spart Zeit, wenn das Image nicht voll ist. **Nicht für Disketten
+verwenden, deren Daten nicht im Verzeichnis stehen.** Vorher prüfen: `fdcopy -i` muss für jede Partition
+`0 blocks marked free still contain data` melden.
+
+## Alle Befehle: fdformat
+
+```
+fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
+```
+
+| Typ | Diskette | Ergebnis |
 |---|---|---|
-| `81` | DD | true 1581 disk without partitions |
-| `DD8` / `DDN` | DD | CMD 800K, one 1581 partition / one Native partition |
-| `HD8` / `HDN` | HD | CMD 1.6M, two 1581 partitions / one Native partition |
-| `ED8` / `EDN` | ED | CMD 3.2M, four 1581 partitions / one Native partition (FD-4000 only) |
+| `81` | DD | echte 1581-Diskette ohne Partitionen |
+| `DD8` / `DDN` | DD | CMD 800K, eine 1581-Partition / eine Native-Partition |
+| `HD8` / `HDN` | HD | CMD 1,6M, zwei 1581-Partitionen / eine Native-Partition |
+| `ED8` / `EDN` | ED | CMD 3,2M, vier 1581-Partitionen / eine Native-Partition (nur FD-4000) |
 
-Example: `fdformat -t hdn 12 "MY DISK,01"`
+| Option | Bedeutung |
+|---|---|
+| `-t`, `--type=TYP` | Format, siehe oben (muss angegeben werden) |
+| `-f`, `--force` | Sorte der eingelegten Diskette nicht prüfen |
+| `-a`, `--ask` | vor dem Formatieren nachfragen |
+| `-q`, `--quiet` | nur Fehler anzeigen |
+| `-@`, `--adapter=plugin:bus` | OpenCBM-Plugin und Bus auswählen |
+| `-L`, `--library=PATH` | diese `opencbm.dll` benutzen |
+| `-h`, `--help` / `-V`, `--version` | Hilfe / Version anzeigen |
 
-All data on the disk is erased. If the disk is already formatted as another type (DD, HD, ED), fdformat refuses to
-format it unless `--force` is given. `--ask` asks before formatting. For other partition layouts use the CMD FD-TOOLS.
+Die ID nach dem Komma kann entfallen.
 
-`cbmformat` and `cbmforng` from OpenCBM are for the 1541 only and must not be used with FD drives.
+Dabei wird die ganze Diskette gelöscht. Ist sie schon als andere Sorte (DD, HD, ED) formatiert, bricht fdformat ab,
+außer mit `--force`. Mit `--ask` fragt es vorher nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
 
-### Exit codes
+`cbmformat` und `cbmforng` von OpenCBM sind nur für die 1541 und dürfen nicht mit FD-Laufwerken benutzt werden.
 
-`0` success, `1` differences or unreadable blocks (or not confirmed with `--ask`), `2` error, `3` aborted,
-`4` the drive stopped responding.
+### Rückgabewerte
 
-## Speed
+`0` Erfolg, `1` Unterschiede oder unlesbare Blöcke (oder bei `--ask` nicht bestätigt), `2` Fehler, `3` abgebrochen,
+`4` Laufwerk antwortet nicht mehr.
 
-Measured on an FD-4000 with an ED disk:
+## Geschwindigkeit
 
-| | Standard protocol | fdcopy fast loader |
-|---|---|---|
-| Transfer rate | about 0.7 KB/s | about 7 KB/s |
-| Write | 76 min (12800 blocks) | 11:14 (12800 blocks) |
-| Compare | 78 min | 2:59 |
-| Read | not measured | 9:04 (12800 blocks) |
+Gemessene Zeiten in Minuten für volle Disketten:
 
-On an FD-2000, a complete HD disk (6400 blocks) was written in 5:59 and verified in 1:54 with version 2.7; reading it took 5:04 with version 2.8, formatting 1:25 (1581 format on a DD disk: 1:22). On an FD-4000, formatting took 1:26 (HD), 1:25 (ED) and 1:39 (1581 format).
-A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) and read in 2:40 (FD-2000).
+| Laufwerk, Diskette | Schreiben | Prüfen | Einlesen | Formatieren |
+|---|---|---|---|---|
+| FD-4000, ED (12800 Blöcke) | 11:14 | 2:59 | 9:04 | 1:25 |
+| FD-2000, HD (6400 Blöcke) | 5:59 | 1:54 | 5:04 | 1:25 |
+| `.d81` auf DD (3200 Blöcke) | 3:18 (FD-4000) | 1:10 | 2:40 (FD-2000) | 1:39 (FD-4000), 1:22 (FD-2000) |
 
-## Status
+Zum Vergleich: Mit dem Standardprotokoll (rund 0,7 KB/s statt 7 KB/s) dauert eine volle ED-Diskette 76 Minuten beim
+Schreiben und 78 Minuten beim Vergleichen.
 
-| Function | Real FD-4000 (DOS V1.40) | Real FD-2000 | Simulation |
+## Stand
+
+| Funktion | Echte FD-4000 (DOS V1.40) | Echte FD-2000 | Simulation |
 |---|---|---|---|
-| Fast loader (`--speed-test`) | yes | yes | yes |
-| Write and verify, one Native partition | yes (ED) | yes (HD) | yes |
-| Read a disk into an image | yes (ED), identical to the original image | yes (HD), identical to the original image | yes |
-| Automatic formatting | yes (ED) | yes (HD) | yes |
-| `fdformat` | yes (HD, ED, 1581 format) | yes (HD, 1581 format) | yes |
-| `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
-| CMD DD disks (`.d1m`), one Native partition | formatted, read, written and verified (nearly empty disk) | not yet confirmed | yes |
-| `.d81` to 1581 partitions (`-P`) | yes (HD, both partitions) | not yet confirmed | yes |
-| Creating mixed partition layouts (1541, 1571, Native, 1581) | yes (HD), written and verified | yes (HD), written, verified and read, identical to the original image | yes |
+| Schnelllader (`--speed-test`) | ja | ja | ja |
+| Schreiben und Prüfen, eine Native-Partition | ja (ED) | ja (HD) | ja |
+| Diskette als Image einlesen | ja (ED), identisch mit dem Original-Image | ja (HD), identisch mit dem Original-Image | ja |
+| Automatisches Formatieren | ja (ED) | ja (HD) | ja |
+| `fdformat` | ja (HD, ED, 1581-Format) | ja (HD, 1581-Format) | ja |
+| `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |
+| CMD-DD-Disketten (`.d1m`), eine Native-Partition | formatiert, eingelesen, geschrieben und geprüft (fast leere Diskette) | noch nicht bestätigt | ja |
+| `.d81` in 1581-Partitionen (`-P`) | ja (HD, beide Partitionen) | noch nicht bestätigt | ja |
+| Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | ja (HD), geschrieben und geprüft | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
 
-Reports are welcome.
+Rückmeldungen sind willkommen.
 
-### Known limitations
+### Bekannte Einschränkungen
 
-- **Custom layouts:** everything except one large Native partition or only 1581 partitions is created by writing the
-  partition table in the system area of the disk directly. The table is checked before and after writing. You may be
-  asked to remove and reinsert the disk, so that the drive reads the new table. This works on a real FD-2000 and
-  FD-4000 with HD disks; mixed layouts on ED and DD disks are not yet confirmed. If the partitions on the disk
-  already match, fdcopy writes them without formatting.
-- **System area:** partition contents are copied block by block, but the system area is not. When reading a disk, it
-  is rebuilt from the partition list.
-- **Copy protection** is not supported, only the logical blocks of the partitions.
+- **Eigene Aufteilungen:** Alles außer einer großen Native-Partition oder reinen 1581-Partitionen legt fdcopy an,
+  indem es die Partitionstabelle im Systembereich der Diskette direkt schreibt. Die Tabelle wird vor und nach dem
+  Schreiben geprüft. Eventuell muss die Diskette kurz herausgenommen und wieder eingelegt werden, damit das Laufwerk
+  die neue Tabelle einliest. Das funktioniert an einer echten FD-2000 und FD-4000 mit HD-Disketten, auf ED- und
+  DD-Disketten sind gemischte Aufteilungen noch nicht bestätigt. Passen die Partitionen auf der Diskette schon zum
+  Image, schreibt fdcopy sie ohne Formatieren.
+- **Systembereich:** Die Inhalte der Partitionen werden Block für Block kopiert, der Systembereich nicht. Beim Einlesen
+  wird er aus der Partitionsliste nachgebaut.
+- **Nicht getestet** sind außerdem ältere Laufwerks-Firmware als V1.40, andere Adapter als der ZoomFloppy und
+  beschädigte Disketten.
+- **Kopierschutz** wird nicht unterstützt, nur die logischen Blöcke der Partitionen.
 
-## Troubleshooting
+## Hilfe bei Problemen
 
-| Message | What to do |
+| Meldung | Was tun? |
 |---|---|
-| `ZoomFloppy not found` | Plug it in and check the WinUSB driver ([Zadig](https://zadig.akeo.ie/) can install it). |
-| `20,READ ERROR` on track 1, `74,DRIVE NOT READY` | Is the disk spinning? Is it the right type (DD/HD/ED)? Try another disk. Old drives may need cleaning. |
-| `26,WRITE PROTECT ON` or `The disk is write protected` | Remove the write protection. |
-| `The fast loader no longer responds` | Remove the disk, power-cycle the drive, replug the ZoomFloppy. Disconnect other drives or use `-t original`. |
+| `ZoomFloppy not found` | Anstecken und WinUSB-Treiber prüfen ([Zadig](https://zadig.akeo.ie/) kann ihn installieren). |
+| `20,READ ERROR` auf Spur 1, `74,DRIVE NOT READY` | Dreht sich die Diskette? Ist es die richtige Sorte (DD/HD/ED)? Eine andere Diskette probieren. Alte Laufwerke müssen eventuell gereinigt werden. |
+| `26,WRITE PROTECT ON` oder `The disk is write protected` | Schreibschutz entfernen. |
+| `The fast loader no longer responds` | Diskette herausnehmen, Laufwerk aus- und einschalten, ZoomFloppy neu anstecken. Andere Laufwerke abstecken oder `-t original` benutzen. |
 
-In case of an error, fdcopy prints the last steps of the communication with the drive. Please include them in bug
-reports.
+Bei einem Fehler zeigt fdcopy die letzten Schritte der Kommunikation mit dem Laufwerk. Bitte bei Fehlermeldungen
+mitschicken.
 
-## How it works
+## So funktioniert es
 
-- Blocks are read and written by logical track and sector inside a partition, with the drive's job queue
-  (`$80` read, `$90` write), as documented in the CMD FD manual.
-- The fast loader is uploaded to free drive RAM at `$3800` and started with `M-E`. It uses the `serial2` protocol
-  that the stock xum1541 firmware already supports. Every packet of up to four blocks carries a checksum.
-- To verify, a small program in the drive calculates a CRC-16 for each block; only checksums are transferred. Before
-  that, three blocks are cross-checked with normal reads.
-- The FD normally reads everything back after writing. If fdcopy verifies the disk anyway, it switches this off while
-  writing (`U0>V0`) and restores it afterwards. With `--no-verify` it stays on.
+- Blöcke werden mit den Aufträgen des Laufwerks (Job Queue, `$80` lesen, `$90` schreiben) über logische Spur und
+  Sektor innerhalb einer Partition gelesen und geschrieben, wie im CMD-FD-Handbuch beschrieben.
+- Der Schnelllader kommt in freien Speicher des Laufwerks ab `$3800` und wird mit `M-E` gestartet. Er benutzt das
+  Protokoll `serial2`, das die Original-Firmware des xum1541 schon kann. Jedes Paket aus bis zu vier Blöcken hat eine
+  Prüfsumme.
+- Beim Prüfen berechnet ein kleines Programm im Laufwerk für jeden Block eine CRC-16, nur Prüfsummen gehen über das
+  Kabel. Vorher werden drei Blöcke zum Abgleich normal gelesen.
+- Das FD-Laufwerk liest nach dem Schreiben normalerweise alles zurück. Prüft fdcopy die Diskette ohnehin, schaltet es
+  das beim Schreiben ab (`U0>V0`) und danach wieder ein. Mit `--no-verify` bleibt es eingeschaltet.
+- Die Partitionstabelle liegt auf der physischen Spur 80 hinter den Daten. Der Zugriff erfolgt mit den Aufträgen
+  `$FC` und `$FE`.
 
-## Building
+## Selbst übersetzen
 
-Only needed if you want to change something:
+Nur nötig, wenn man etwas ändern will:
 
 ```
-make -C src            # needs mingw-w64 (x86_64-w64-mingw32-gcc)
-make -C src turbo      # after changing turbo.s or check.s; needs cc65 and Python 3
+make -C src            # braucht mingw-w64 (x86_64-w64-mingw32-gcc)
+make -C src turbo      # nach Änderungen an turbo.s oder check.s; braucht cc65 und Python 3
 ```
 
-Tests run on Linux without hardware (gcc; `pip install py65` for the loader simulation):
+Die Tests laufen unter Linux ohne Laufwerk (gcc; `pip install py65` für die Simulation des Laufwerkscodes):
 
 ```
 python3 tests/run-tests.py
 ```
 
-| Path | Contents |
+| Pfad | Inhalt |
 |---|---|
-| `src/fdcopy.c` | the program |
-| `src/fdformat.c` | fdformat, shares its drive functions with `fdcopy.c` |
-| `src/turbo.s` | fast loader, 65C02 code for the drive |
-| `src/check.s` | fast verify, 65C02 code for the drive |
-| `src/turbo_inc.h` | assembled drive code, generated by `src/mkturbo.py` |
-| `tests/` | simulated drive and tests |
-| `bin/` | ready-to-use Windows programs |
+| `src/fdcopy.c` | das Programm |
+| `src/fdformat.c` | fdformat, benutzt die Laufwerksfunktionen aus `fdcopy.c` |
+| `src/turbo.s` | Schnelllader, 65C02-Code für das Laufwerk |
+| `src/check.s` | schnelle Prüfung, 65C02-Code für das Laufwerk |
+| `src/turbo_inc.h` | übersetzter Laufwerkscode, erzeugt von `src/mkturbo.py` |
+| `tests/` | simuliertes Laufwerk und Tests |
+| `bin/` | fertige Windows-Programme |
 
-## License and credits
+## Lizenz und Quellen
 
-GNU General Public License, version 2 or later, see [LICENSE](LICENSE). This is the license that OpenCBM uses.
+GNU General Public License, Version 2 oder später, siehe [LICENSE](LICENSE). Das ist auch die Lizenz von OpenCBM.
 
-- The send and receive routines of the fast loader are derived from [OpenCBM](https://github.com/OpenCBM/OpenCBM),
-  copyright 1999 Michael Klein (BSD license, notice in [`src/turbo.s`](src/turbo.s)).
-- The port assignment of the FD drives was taken from the source of the [VICE](https://vice-emu.sourceforge.io/)
-  emulator.
-- The program was developed with the help of Claude (Anthropic).
+- Die Sende- und Empfangsroutinen des Schnellladers stammen aus [OpenCBM](https://github.com/OpenCBM/OpenCBM),
+  Copyright 1999 Michael Klein (BSD-Lizenz, Hinweis in [`src/turbo.s`](src/turbo.s)).
+- Die Belegung der Anschlüsse der FD-Laufwerke stammt aus dem Quelltext des Emulators
+  [VICE](https://vice-emu.sourceforge.io/).
+- Das Programm wurde mit Hilfe von Claude (Anthropic) entwickelt.
 
-fdcopy is not affiliated with CMD or the OpenCBM project. It comes without any warranty: keep backups of your disks.
+fdcopy steht in keiner Verbindung zu CMD oder dem OpenCBM-Projekt. Benutzung ohne Gewähr: Bitte Sicherungen der
+Disketten aufbewahren.
