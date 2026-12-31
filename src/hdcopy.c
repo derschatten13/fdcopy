@@ -13,7 +13,7 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #include <ctype.h>
-#define HDVERSION "0.6"
+#define HDVERSION "0.7"
 #ifdef _WIN32
 #define SEP "\\"
 #else
@@ -34,6 +34,7 @@ static void hd_show(const Part *p)
         int c = p->name[k] & 0x7F; putchar(c >= 32 && c < 127 ? c : '?'); }
     putchar('\n'); fflush(stdout);
 }
+static int hd_cpm;           /* partition type 1581 CP/M */
 static int hd_old;           /* partition that was current before */
 #define HEAD "   No  Type     Blocks       Size  Name\n"
 
@@ -111,7 +112,7 @@ static long hd_select(int nr, const char *path, Part *p)
     printf(HEAD); hd_show(p);
     if (!(want = hd_ext(p->type))) ntrace = 0, die("Partitions of this type cannot be copied");
     if (!ext || _stricmp(ext + 1, want)) ntrace = 0, die("This partition needs a .%s image", want);
-    if (p->type == 5) p->type = 4;
+    hd_cpm = p->type == 5; if (hd_cpm) p->type = 4;
     if (nblocks(p) > p->size * 2 || p->size > 32640 || (p->type == 1 && p->size % 128)) die("Partition %d has an unexpected size", nr);
     hd_old = current_part();
     return nblocks(p);
@@ -168,6 +169,24 @@ static int hd_packet(const Part *p, long b, long cnt)       /* up to 4 blocks of
     return m;
 }
 
+static void hd_dump(const char *what, const u8 *d)
+{ int i; printf("    %s", what); for (i = 0; i < 16; i++) printf(" %02X", d[i]); putchar('\n'); }
+
+/* On a real CMD HD, a fast write to a 1581 CP/M partition reported success, but track 1, sector 0 was
+ * unchanged. Try this block again with the normal command; the final verify has the last word. */
+static void hd_block0(const Part *p, const u8 *d, u8 *x)
+{
+    printf("  Track 1, sector 0 was not written by the fast loader:\n");
+    hd_dump("image:    ", d); hd_dump("on drive: ", x);
+    if (block_io(1, 1, 0, (u8 *)d) < 0) { printf("  Normal write command: %s\n", err); return; }
+    if (block_io(0, 1, 0, x) < 0) { printf("  Reading it back: %s\n", err); return; }
+    printf("  After the normal write command: %s\n", memcmp(x, d, BLOCK) ? "still different" : "correct");
+    select_part(p->nr);
+    if (block_io(0, 1, 0, x) < 0) { printf("  Reading it again: %s\n", err); return; }
+    printf("  After selecting the partition again: %s\n", memcmp(x, d, BLOCK) ? "different" : "correct");
+    fflush(stdout);
+}
+
 #define UNFINISHED "\nThe contents of partition %d are incomplete now. Please write the image again."
 static int hd_copy(const char *path, int nr, int check)
 {
@@ -197,10 +216,12 @@ static int hd_copy(const char *path, int nr, int check)
         e = hd_put(&p, 0, m, d); block_ts(&p, 0, &t, &s); turbo_end(t, s); hd_write = 0;
         if (e) die("Test write: %s", hd_error(e));
         select_part(nr);
-        for (i = 0; i <= m; i++) {
+        for (i = m; i >= 0; i--) {                  /* block 0 last */
             block_ts(&p, i, &t, &s);
             if (block_io(0, t, s, x) < 0) die("%s", err);
-            if (memcmp(x, i < m ? d + i * BLOCK : next, BLOCK))
+            if (!memcmp(x, i < m ? d + i * BLOCK : next, BLOCK)) continue;
+            if (hd_cpm && !i) hd_block0(&p, d, x);
+            else
                 die("Test write: track %d, sector %d is not as expected. Stopped." UNFINISHED "\nPlease try --transfer=original.", t, s, nr);
         }
         printf("Test write OK.\n"); fflush(stdout);

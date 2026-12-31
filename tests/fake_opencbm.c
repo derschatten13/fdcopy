@@ -60,7 +60,7 @@ static long addr(int S,int t,int s){int chpart=cpart[S];static int sp[]={21,19,1
  if(!sys){return t<1||t>80||s>39?-1:((t-1)*40L+s)*256;}
  unsigned char*p=e(chpart);long b=((p[21]<<16)|(p[22]<<8)|p[23])*512L,sz=((p[29]<<16)|(p[30]<<8)|p[31])*512L,o=0;
  if(p[2]==1)o=((t-1)*256L+s)*256;
- else if(p[2]==4){if(s>39)return -1;o=((t-1)*40L+s)*256;}
+ else if(p[2]==4||p[2]==5){if(s>39)return -1;o=((t-1)*40L+s)*256;}
  else{int mx=p[2]==3?70:35,i;if(t<1||t>mx)return -1;
   for(i=1;i<=t;i++){int k=(i-1)%35+1,z=sp[k<18?0:k<25?1:k<31?2:3];if(i==t){if(s>=z)return -1;o+=s*256;}else o+=z*256;}}
  return t<1||o+256>sz?-1:b+o;}
@@ -98,7 +98,7 @@ int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
   a=addr(S,t,s);if(a<0){st("66,ILLEGAL TRACK OR SECTOR,00,00");return l;}
   if(fail&&++n%fail==0){st("20,READ ERROR,01,01");return l;}
   if(z[1]=='1'){memcpy(buf,img+a,256);cp_[S]=0;}
-  else{if(wp){st("26,WRITE PROTECT ON,00,00");return l;}memcpy(img+a,buf,256);if(corrupt&&++n==corrupt)img[a]^=1;}
+  else{if(wp){st("26,WRITE PROTECT ON,00,00");return l;}if(!(g("FAKE_LOST0")==2&&t==1&&s==0))memcpy(img+a,buf,256);if(corrupt&&++n==corrupt)img[a]^=1;}
   st("00, OK,00,00");return l;}
  st("30,SYNTAX ERROR,00,00");return l;}
 int cbm_raw_read(void*h,void*b,size_t l){if(tlk==15&&stuck){*(unsigned char*)b=stv;stv=stv<<1&255;return 1;}if(tlk==15&&reply){reply=0;if(g("FAKE_STUCK")){stuck=1;stv=0x1A;}}if(tlk!=15){int S=tlk;size_t i;if(trunc_&&++n%trunc_==0)return 100;for(i=0;i<l;i++)((char*)b)[i]=buf[cp_[S]++&255];return l;}
@@ -120,7 +120,7 @@ static int s2w(void*h,const unsigned char*d,unsigned n){static int pk;unsigned i
  if(g("FAKE_TERR")&&++pk%g("FAKE_TERR")==0){to[0]=tb[0]==1?0xF0:0;if(tb[0]==1)return n;}
  if(to[0])return n;
  if(tb[0]==2){memcpy(to+1,tb+4,k*256);ton=1+k*256;return n;}
- for(i=0;i<k;i++){long a;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0){to[0]=0x0A;break;}if(wp){to[0]=8;break;}memcpy(img+a,tb+4+i*256,256);}
+ for(i=0;i<k;i++){long a;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0){to[0]=0x0A;break;}if(wp){to[0]=8;break;}if(!(g("FAKE_LOST0")&&tb[1]==1&&tb[2]+i==0))memcpy(img+a,tb+4+i*256,256);}
  return n;}
 static int s2r(void*h,unsigned char*d,unsigned n){if(!tm_||tor+(int)n>ton)abort();memcpy(d,to+tor,n);tor+=n;return n;}
 void*cbm_get_plugin_function_address(const char*n){return !strcmp(n,"opencbm_plugin_s2_read_n")?(void*)s2r:!strcmp(n,"opencbm_plugin_s2_write_n")?(void*)s2w:0;}

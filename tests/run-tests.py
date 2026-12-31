@@ -201,6 +201,22 @@ def main():
         put(data)
         rc, out = run("-c", "-p", "6", img, "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy --check finds differences", rc == 1 and "blocks are different" in out)
+        cpm = image("d4m", [(1, 2, 0, 342), (2, 3, 342, 684), (5, 1, 1026, 1280), (6, 5, 2306, 1600)], random.Random(5))[0]
+        ok = True
+        for lost, code in ((0, 0), (1, 0), (2, 1)):
+            put(cpm)
+            rc, out = run("-p", "6", img, "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD", FAKE_LOST0=lost)
+            want = bytearray(cpm[:2306 * 512] + new + cpm[2306 * 512 + len(new):])
+            if lost == 2:
+                want[2306 * 512:2306 * 512 + 256] = cpm[2306 * 512:2306 * 512 + 256]
+            good = rc == code and open(disk, "rb").read() == bytes(want) and ("Track 1, sector 0 was not" in out) == (lost > 0)
+            if not good:
+                print(lost, rc, out[-900:])
+            ok = ok and good
+        put(data)
+        rc, out = run("-p", "6", img, "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD", FAKE_LOST0=1)
+        report("hdcopy handles a lost first block", ok and rc == 2 and "Test write" in out)
+        put(data)
         short = os.path.join(tmp, "short.d81")
         with open(short, "wb") as f:
             f.write(new[:-256])
