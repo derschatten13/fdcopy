@@ -13,7 +13,7 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 - Formats unformatted disks automatically.
 - Includes **`fdformat`** to format empty disks.
 - Includes **`hdcopy`** to save and write the partitions of a **CMD HD** (experimental).
-- Includes **`cmdread`** and **`cmdwrite`** to copy single files, for FD and HD (experimental).
+- Includes **`cmdread`** and **`cmdwrite`** to copy single files, for FD and HD.
 
 > **Warning:** when writing, a disk with a matching layout is overwritten **without asking**. Use `--ask` to get a
 > confirmation prompt, and write-protect disks you care about. `fdformat` erases the disk without asking.
@@ -252,7 +252,7 @@ game (Metal Dust) loads without problems from a Native partition written this wa
   the manual, the built-in drive parks itself when it is switched off.
 - `hdcopy` cannot create or delete partitions. Use the CMD HD-TOOLS for this.
 
-## cmdread and cmdwrite: single files (experimental)
+## cmdread and cmdwrite: single files
 
 These two programs copy single files and work with the **FD-2000, FD-4000 and CMD HD**. They detect the drive themselves.
 
@@ -281,9 +281,9 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
   ask before. Every written file is read back and compared; when replacing, the old file is only deleted after that.
 - **Speed:** reading with the fast loader 5 to 6 KB/s, writing 0.7 to 0.9 KB/s. When writing, the DOS of the drive manages
   everything itself. For many files, a complete image with `fdcopy` or `hdcopy` is faster.
-- **`--fast`** writes the blocks directly with the fast loader instead of using the DOS of the drive. The data goes to free
+- **`--fast`** (experimental) writes the blocks directly with the fast loader instead of using the DOS of the drive. The data goes to free
   blocks first and is compared, then the BAM and the directory are written. After an error, `cmdwrite` restores the old state
-  or asks for a Validate. Speed including the comparison: 1.5 to 2.4 KB/s, about two to three times as fast. Date and time of
+  or asks for a Validate. Speed including the comparison: 1.3 to 2.4 KB/s, about two to three times as fast. Date and time of
   the file stay empty.
 - **Unclosed files** (marked with `*` in the directory) are not deleted by `cmdwrite`. Use the Validate command of the
   DOS, for example `cbmctrl command 13 "V8"` for partition 8. Then wait until the LED of the drive is off. This can take
@@ -292,7 +292,9 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
 **Tested** on a real CMD HD-200 (HD DOS V1.92) with a Native partition: reading, writing, replacing and deleting, also in
 subdirectories. On an FD-4000 (HD disk, Native partition): reading, writing, replacing and deleting.
 `--fast` on both drives with files up to 439 KB: identical content, and a Validate did not change the number of free blocks.
-On the FD-2000 and with 1541, 1571 and 1581 partitions only simulated so far.
+On an FD-2000 (HD disk with one 1541, 1571, Native and 1581 partition each): reading, writing with and without `--fast`,
+replacing, deleting and Validate, also without errors. For `cmdread` and `cmdwrite`, 1541, 1571 and 1581 partitions of a
+CMD HD are only simulated so far.
 
 ## Creating empty images
 

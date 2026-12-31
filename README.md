@@ -13,7 +13,7 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - Formatiert unformatierte Disketten automatisch.
 - Enthält **`fdformat`** zum Formatieren leerer Disketten.
 - Enthält **`hdcopy`** zum Sichern und Beschreiben der Partitionen einer **CMD HD** (experimentell).
-- Enthält **`cmdread`** und **`cmdwrite`** zum Kopieren einzelner Dateien, für FD und HD (experimentell).
+- Enthält **`cmdread`** und **`cmdwrite`** zum Kopieren einzelner Dateien, für FD und HD.
 
 > **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
 > `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
@@ -256,7 +256,7 @@ unverändert, und ein Spiel (Metal Dust) lädt einwandfrei aus einer so beschrie
   eingebaute Platte parkt laut Handbuch beim Ausschalten von selbst.
 - Partitionen anlegen oder löschen kann `hdcopy` nicht, dafür gibt es die HD-Tools von CMD.
 
-## cmdread und cmdwrite: einzelne Dateien (experimentell)
+## cmdread und cmdwrite: einzelne Dateien
 
 Diese beiden Programme kopieren einzelne Dateien und arbeiten mit **FD-2000, FD-4000 und CMD HD**. Sie erkennen selbst,
 welches Laufwerk angeschlossen ist.
@@ -287,9 +287,9 @@ welches Laufwerk angeschlossen ist.
   danach gelöscht.
 - **Tempo:** Lesen mit dem Schnelllader 5 bis 6 KB/s, Schreiben 0,7 bis 0,9 KB/s. Beim Schreiben verwaltet das DOS des
   Laufwerks alles selbst. Für viele Dateien ist ein ganzes Image mit `fdcopy` oder `hdcopy` schneller.
-- **`--fast`** schreibt mit dem Schnelllader direkt auf die Blöcke statt über das DOS des Laufwerks. Zuerst kommen die Daten in
+- **`--fast`** (experimentell) schreibt mit dem Schnelllader direkt auf die Blöcke statt über das DOS des Laufwerks. Zuerst kommen die Daten in
   freie Blöcke und werden verglichen, danach BAM und Verzeichnis. Bei einem Fehler stellt `cmdwrite` den alten Stand wieder her
-  oder bittet um ein Validate. Tempo mit Vergleich: 1,5 bis 2,4 KB/s, also etwa zwei- bis dreimal so
+  oder bittet um ein Validate. Tempo mit Vergleich: 1,3 bis 2,4 KB/s, also etwa zwei- bis dreimal so
   schnell. Datum und Uhrzeit der Datei bleiben leer.
 - **Unfertige Dateien** (im Verzeichnis mit `*`) löscht `cmdwrite` nicht. Hier hilft das Validate des DOS, zum Beispiel
   `cbmctrl command 13 "V8"` für Partition 8. Danach warten, bis die LED des Laufwerks aus ist. Das kann einige Minuten
@@ -298,7 +298,9 @@ welches Laufwerk angeschlossen ist.
 **Getestet** an einer echten CMD HD-200 (HD-DOS V1.92) mit einer Native-Partition: Lesen, Schreiben, Ersetzen und Löschen,
 auch in Unterverzeichnissen. An einer FD-4000 (HD-Diskette, Native-Partition): Lesen, Schreiben, Ersetzen und Löschen.
 `--fast` an beiden Laufwerken mit Dateien bis 439 KB: Inhalt identisch, und ein Validate änderte die Zahl der freien Blöcke
-nicht. An der FD-2000 und mit 1541-, 1571- und 1581-Partitionen bisher nur in der Simulation.
+nicht. An einer FD-2000 (HD-Diskette mit je einer 1541-, 1571-, Native- und 1581-Partition): Lesen, Schreiben mit und ohne
+`--fast`, Ersetzen, Löschen und Validate, ebenfalls ohne Fehler. 1541-, 1571- und 1581-Partitionen einer CMD HD sind bei
+`cmdread` und `cmdwrite` bisher nur in der Simulation getestet.
 
 ## Leere Images anlegen
 
