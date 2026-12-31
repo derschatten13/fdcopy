@@ -13,6 +13,7 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - Formatiert unformatierte Disketten automatisch.
 - Enthält **`fdformat`** zum Formatieren leerer Disketten.
 - Enthält **`hdcopy`** zum Sichern und Beschreiben der Partitionen einer **CMD HD** (experimentell).
+- Enthält **`cmdread`** und **`cmdwrite`** zum Kopieren einzelner Dateien, für FD und HD (experimentell).
 
 > **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
 > `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
@@ -29,7 +30,8 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 ## Installation
 
 [`bin/fdcopy.exe`](bin/fdcopy.exe), [`bin/fdformat.exe`](bin/fdformat.exe) und bei Bedarf
-[`bin/hdcopy.exe`](bin/hdcopy.exe) herunterladen und in einen beliebigen Ordner kopieren, zum Beispiel nach
+[`bin/hdcopy.exe`](bin/hdcopy.exe), [`bin/cmdread.exe`](bin/cmdread.exe) und [`bin/cmdwrite.exe`](bin/cmdwrite.exe)
+herunterladen und in einen beliebigen Ordner kopieren, zum Beispiel nach
 `C:\Program Files\opencbm`. Steht dieser Ordner in der Umgebungsvariable `Path`, funktionieren die Befehle überall. Die Programme sind nicht signiert, deshalb kann Windows beim ersten Start warnen.
 
 Danach die Verbindung testen. Das schreibt keine Daten auf die Diskette (12 ist die Gerätenummer des Laufwerks):
@@ -254,6 +256,43 @@ unverändert, und ein Spiel (Metal Dust) lädt einwandfrei aus einer so beschrie
   eingebaute Platte parkt laut Handbuch beim Ausschalten von selbst.
 - Partitionen anlegen oder löschen kann `hdcopy` nicht, dafür gibt es die HD-Tools von CMD.
 
+## cmdread und cmdwrite: einzelne Dateien (experimentell)
+
+Diese beiden Programme kopieren einzelne Dateien und arbeiten mit **FD-2000, FD-4000 und CMD HD**. Sie erkennen selbst,
+welches Laufwerk angeschlossen ist.
+
+| Aufgabe | Befehl |
+|---|---|
+| Verzeichnis anzeigen | `cmdread -p 8 13` |
+| Eine Datei holen | `cmdread -p 8 13 "PACMAN"` |
+| Mehrere Dateien in einen Ordner holen | `cmdread -p 8 13 "LEVEL*" D:\Spiele` |
+| Unterverzeichnis anzeigen | `cmdread -p 8 13 /ACTION/` |
+| Datei aus einem Unterverzeichnis holen | `cmdread -p 8 13 "/ACTION/PACMAN"` |
+| Datei schreiben | `cmdwrite -p 8 pacman.prg 13` |
+| Mehrere Dateien in ein Unterverzeichnis schreiben | `cmdwrite -p 8 *.prg 13 /ACTION/` |
+| Unter anderem Namen schreiben | `cmdwrite -p 8 --name="PACMAN" pm2.prg 13` |
+| Vorhandene Datei ersetzen | `cmdwrite -p 8 --replace pacman.prg 13` |
+| Dateien löschen | `cmdwrite -p 8 --delete 13 "PAC*"` |
+| Unterverzeichnis anlegen | `cmdwrite -p 8 --mkdir 13 /ACTION/` |
+
+`13` ist die Gerätenummer. Ohne `-p` wird die aktuelle Partition benutzt. Bei 1581-Disketten entfällt `-p` immer.
+
+- **Dateitypen:** PRG, SEQ und USR. Beim Lesen kommt die Endung `.prg`, `.seq` oder `.usr` dazu, beim Schreiben bestimmt
+  sie den Typ und fällt weg. REL-Dateien werden nicht unterstützt.
+- **Namen** werden beim Schreiben in Großbuchstaben umgewandelt und haben höchstens 16 Zeichen. `*` und `?` sind
+  Platzhalter. Für einen Schrägstrich in einem Dateinamen `?` benutzen.
+- **Sicherheit:** Vorhandene Dateien werden weder am PC noch auf dem Laufwerk einfach überschrieben. `--replace` und
+  `--delete` fragen nach. Jede geschriebene Datei wird zurückgelesen und verglichen, und beim Ersetzen wird die alte erst
+  danach gelöscht.
+- **Tempo:** Lesen mit dem Schnelllader 5 bis 6 KB/s, Schreiben 0,7 bis 0,9 KB/s. Beim Schreiben verwaltet das DOS des
+  Laufwerks alles selbst. Für viele Dateien ist ein ganzes Image mit `fdcopy` oder `hdcopy` schneller.
+- **Unfertige Dateien** (im Verzeichnis mit `*`) löscht `cmdwrite` nicht. Hier hilft das Validate des DOS, zum Beispiel
+  `cbmctrl command 13 "V8"` für Partition 8.
+
+**Getestet** an einer echten CMD HD-200 (HD-DOS V1.92) mit einer Native-Partition: Lesen, Schreiben, Ersetzen und Löschen,
+auch in Unterverzeichnissen. An einer FD-4000 (HD-Diskette, Native-Partition): Lesen des Verzeichnisses, Schreiben und
+Löschen. An der FD-2000 und mit 1541-, 1571- und 1581-Partitionen bisher nur in der Simulation.
+
 ## Leere Images anlegen
 
 `fdcopy` und `hdcopy` können leere, fertig formatierte Images anlegen, die man zum Beispiel in DirMaster füllt. Die
@@ -362,6 +401,7 @@ python3 tests/run-tests.py
 | `src/fdcopy.c` | das Programm |
 | `src/fdformat.c` | fdformat, benutzt die Laufwerksfunktionen aus `fdcopy.c` |
 | `src/hdcopy.c` | hdcopy, benutzt die Laufwerksfunktionen aus `fdcopy.c` |
+| `src/cmdread.c`, `src/cmdwrite.c` | cmdread und cmdwrite, ebenso |
 | `src/turbo.s` | Schnelllader, 65C02-Code für FD und HD |
 | `src/check.s` | schnelle Prüfung, 65C02-Code für das Laufwerk |
 | `src/turbo_inc.h`, `src/turbohd_inc.h` | übersetzter Laufwerkscode, erzeugt von `src/mkturbo.py` |
