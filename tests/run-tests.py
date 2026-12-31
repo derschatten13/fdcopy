@@ -436,8 +436,71 @@ def main():
             return {f.upper(): open(os.path.join(out_dir, f), "rb").read() for f in os.listdir(out_dir)}
 
         wanted = {host[n]: c for n, c in local.items()}
-        for name, reader, env in (("cmdwrite", "cmdread", {}), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD"}), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7})):
-            prog, w = writers[name], lambda *a, answer="", **k: run(*a, prog=writers[name], answer=answer, **{**env, **k})
+        def used_blocks_ok(d, start, typ, length):
+            """Follow all chains of a partition and compare them with the BAM; returns False if a block is lost, shared or free"""
+            spt = lambda t: 256 if typ == 1 else 40 if typ == 4 else (21, 19, 18, 17)[((t - 1) % 35 + 1 > 17) + ((t - 1) % 35 + 1 > 24) + ((t - 1) % 35 + 1 > 30)]
+            tracks = {1: length // 128, 2: 35, 3: 70, 4: 80}[typ]
+            first, pos = {}, 0
+            for t in range(1, tracks + 1):
+                first[t] = pos
+                pos += spt(t)
+            block = lambda t, s: d[start * 512 + (first[t] + s) * 256:start * 512 + (first[t] + s) * 256 + 256]
+            used = []
+
+            def follow(t, s):
+                out = []
+                while t:
+                    used.append((t, s))
+                    b = block(t, s)
+                    out.append(b)
+                    t, s = b[0], b[1]
+                    if len(used) > pos:
+                        return out
+                return out
+
+            def tree(t, s):
+                for b in follow(t, s):
+                    for i in range(8):
+                        e = b[i * 32:i * 32 + 32]
+                        if e[2]:
+                            if e[2] & 15 == 6:
+                                used.append((e[3], e[4]))
+                                h = block(e[3], e[4])
+                                tree(h[0], h[1])
+                            elif len(follow(e[3], e[4])) != e[30] + 256 * e[31]:
+                                used.append(None)
+            if typ == 1:
+                used += [(1, s) for s in range(34)]
+                tree(1, 34)
+                bam = b"".join(block(1, 2 + i) for i in range(32))
+                free = {(t, s) for t in range(1, tracks + 1) for s in range(256) if bam[t * 32 + s // 8] & (0x80 >> s % 8)}
+            elif typ == 4:
+                used += [(40, 0), (40, 1), (40, 2)]
+                tree(40, 3)
+                free, good = set(), True
+                for t in range(1, 81):
+                    e = block(40, 1 + (t > 40))[16 + (t - 1) % 40 * 6:][:6]
+                    f = {(t, s) for s in range(40) if e[1 + s // 8] >> s % 8 & 1}
+                    if len(f) != e[0]:
+                        used.append(None)
+                    free |= f
+            else:
+                used += [(18, 0)] + ([(53, s) for s in range(19)] if typ == 3 else [])
+                tree(18, 1)
+                b, free = block(18, 0), set()
+                for t in range(1, tracks + 1):
+                    e = b[4 * t + 1:4 * t + 4] if t <= 35 else block(53, 0)[(t - 36) * 3:][:3]
+                    f = {(t, s) for s in range(spt(t)) if e[s // 8] >> s % 8 & 1}
+                    if len(f) != (b[4 * t] if t <= 35 else b[0xDD + t - 36]):
+                        used.append(None)
+                    free |= f
+            return None not in used and len(used) == len(set(used)) and not free & set(used) and len(free) + len(used) == pos
+
+        for name, reader, env, fast in (("cmdwrite", "cmdread", {}, 0), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD"}, 0),
+                                        ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7}, 0),
+                                        ("cmdwrite", "cmdread", {}, 1), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD"}, 1),
+                                        ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7}, 1)):
+            prog, w = writers[name], lambda *a, answer="", **k: run(*(["-F"] if fast and "-D" not in a and "-M" not in a else []), *a, prog=writers[name], answer=answer, **{**env, **k})
             ok = True
             for nr, typ, start, length in layout:
                 put(base)
@@ -454,9 +517,10 @@ def main():
                 rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "noext"), "8", answer="YES\n")
                 new_state = {**wanted, "HELLO.PRG": local["noext"]}
                 steps.append(rc == 0 and "replaced" in out and back(reader, nr, "", **env) == new_state)
-                rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "one.prg"), "8", answer="YES\n", FAKE_CORRUPT=1)
+                rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "one.prg"), "8", answer="YES\n", **{"FAKE_TCORRUPT" if fast else "FAKE_CORRUPT": 1})
                 state = back(reader, nr, "", **env)
-                steps.append(rc == 1 and "VERIFY ERROR" in out and state.pop("CMDWRITE.0.PRG", None) is not None and state == new_state)
+                steps.append(rc == 1 and ("NOT WRITTEN" in out if fast else "VERIFY ERROR" in out and state.pop("CMDWRITE.0.PRG", None) is not None) and state == new_state)
+                steps.append(used_blocks_ok(open(disk, "rb").read(), start, typ, length))
                 w("-p", str(nr), "-D", "8", "CMDWRITE*", answer="YES\n")
                 now = open(disk, "rb").read()
                 rc, out = w("-p", str(nr), "-D", "8", "F?", answer="no\n")
@@ -465,9 +529,10 @@ def main():
                 steps.append(rc == 0 and out.count("deleted") == 10 and back(reader, nr, "", **env) == {n: c for n, c in new_state.items() if not (len(n) == 6 and n[0] == "F")})
                 now = open(disk, "rb").read()
                 rc, out = w("-p", str(nr), os.path.join(pc, "f3.prg"), "8", FAKE_WP=1)
-                steps.append(rc == 1 and "WRITE PROTECT" in out and open(disk, "rb").read() == now)
+                steps.append(rc == 1 and "write protect" in out.lower() and open(disk, "rb").read() == now)
                 rc, out = w("-p", str(nr), "--name=NEW", os.path.join(pc, "m_y-game.prg"), "8", FAKE_FULLAT=9000)
-                steps.append(rc == 1 and "DISK FULL" in out and "was removed" in out and "NEW.PRG" not in back(reader, nr, "", **env))
+                steps.append(fast or rc == 1 and "DISK FULL" in out and "was removed" in out and "NEW.PRG" not in back(reader, nr, "", **env))
+                steps.append(used_blocks_ok(open(disk, "rb").read(), start, typ, length))
                 if typ == 2:
                     rc, out = w("-p", str(nr), big, "8")
                     steps.append(rc == 2 and "Not enough space" in out)
@@ -479,12 +544,52 @@ def main():
                     rc4, out4 = w("-p", str(nr), "-R", os.path.join(pc, "hello.prg"), "8", "/GAMES/ACTION/", answer="YES\n")
                     rc5, out5 = w("-p", str(nr), "-M", "8", "/GAMES")
                     steps.append((rc, rc2, rc3, rc4, rc5) == (0, 0, 0, 0, 2) and back(reader, nr, "/GAMES/ACTION/", **env) == wanted and back(reader, nr, "", **env) == {})
+                    steps.append(used_blocks_ok(open(disk, "rb").read(), start, typ, length))
                     rc, out = w("-p", str(nr), "-D", "8", "GAMES", answer="YES\n")
                     steps.append(rc == 1 and "skipped" in out)
                 if not all(steps):
                     print(name, nr, steps, out[-1200:])
                 ok = ok and all(steps)
-            report("%s writes, replaces and deletes files %s" % (name, env or ""), ok)
+            report("%s%s writes, replaces and deletes files %s" % (name, " --fast" if fast else "", env or ""), ok)
+        # --fast: many files (more directory blocks, full directory), and an error at every single write
+        ok = True
+        many = []
+        for i in range(150):
+            many.append(os.path.join(pc, "z%d.prg" % i))
+            with open(many[-1], "wb") as f:
+                f.write(rnd.randbytes(1 + i % 7 * 200))
+        content = {"Z%d.PRG" % i: open(m, "rb").read() for i, m in enumerate(many)}
+        for nr, typ, start, length in layout:
+            good = lambda: used_blocks_ok(open(disk, "rb").read(), start, typ, length)
+            put(base)
+            rc, out = run("-F", "-p", str(nr), *many, "8", prog=writers["cmdwrite"])
+            got = back("cmdread", nr, "")
+            n = 144 if typ in (2, 3) else 150
+            steps = [rc == (0 if n == 150 else 1), len(got) == n and all(content[k] == v for k, v in got.items()), n == 150 or "directory is full" in out, good()]
+            put(base)
+            rc, out = run("-F", "-p", str(nr), *many[:8], "8", prog=writers["cmdwrite"])
+            state, before = back("cmdread", nr, ""), open(disk, "rb").read()
+            steps.append(rc == 0 and len(state) == 8 and good())
+            seen = set()
+            for num in (1, 3, 4, 100):          # 1: a retry helps, 3: old state is restored, 100: nothing helps
+                for at in range(1, 9):
+                    put(before)
+                    rc, out = run("-F", "-p", str(nr), many[150 - 1], "8", prog=writers["cmdwrite"], FAKE_TCORRUPT=at, FAKE_TCNUM=num)
+                    now = back("cmdread", nr, "")
+                    new = now.pop("Z149.PRG", None)
+                    if num == 100:
+                        steps.append(rc == 0 or "NOT WRITTEN" in out)
+                        continue
+                    seen.add((num, rc))
+                    steps.append((rc == 0) == (new == content["Z149.PRG"]) and (rc == 0 or new is None) and now == state)
+                    steps.append(good() or "validate" in out)
+                    if num == 3:
+                        steps.append(good())
+            steps.append({(1, 0), (1, 1), (3, 1)} <= seen)
+            if not all(steps):
+                print("fast", nr, steps, out[-600:])
+            ok = ok and all(steps)
+        report("cmdwrite --fast with full directories and write errors", ok)
         rc, _ = run("-C", "TEST", os.path.join(tmp, "whole2.d81"))
         put(open(os.path.join(tmp, "whole2.d81"), "rb").read())
         rc, out = run(*[os.path.join(pc, n) for n in local], "8", prog=writers["cmdwrite"])

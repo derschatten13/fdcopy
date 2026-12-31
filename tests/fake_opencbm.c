@@ -166,7 +166,7 @@ static int s2w(void*h,const unsigned char*d,unsigned n){static int pk;unsigned i
  if(g("FAKE_TERR")&&++pk%g("FAKE_TERR")==0){to[0]=tb[0]==1?0xF0:0;if(tb[0]==1)return n;}
  if(to[0])return n;
  if(tb[0]==2){memcpy(to+1,tb+4,k*256);ton=1+k*256;return n;}
- for(i=0;i<k;i++){long a;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0){to[0]=0x0A;break;}if(wp){to[0]=8;break;}if(!(g("FAKE_LOST0")&&tb[1]==1&&tb[2]+i==0))memcpy(img+a,tb+4+i*256,256);}
+ for(i=0;i<k;i++){long a;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0){to[0]=0x0A;break;}if(wp){to[0]=8;break;}if(!(g("FAKE_LOST0")&&tb[1]==1&&tb[2]+i==0))memcpy(img+a,tb+4+i*256,256);{static int wn;if(g("FAKE_TCORRUPT")&&++wn>=g("FAKE_TCORRUPT")&&wn<g("FAKE_TCORRUPT")+(g("FAKE_TCNUM")?g("FAKE_TCNUM"):1))img[a+9]^=1;}}
  return n;}
 static int s2r(void*h,unsigned char*d,unsigned n){if(!tm_||tor+(int)n>ton)abort();memcpy(d,to+tor,n);tor+=n;return n;}
 void*cbm_get_plugin_function_address(const char*n){return !strcmp(n,"opencbm_plugin_s2_read_n")?(void*)s2r:!strcmp(n,"opencbm_plugin_s2_write_n")?(void*)s2w:0;}

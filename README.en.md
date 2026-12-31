@@ -267,6 +267,7 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
 | Write several files to a subdirectory | `cmdwrite -p 8 *.prg 13 /ACTION/` |
 | Write with another name | `cmdwrite -p 8 --name="PACMAN" pm2.prg 13` |
 | Replace an existing file | `cmdwrite -p 8 --replace pacman.prg 13` |
+| Write fast, without the DOS (see below) | `cmdwrite -p 8 --fast pacman.prg 13` |
 | Delete files | `cmdwrite -p 8 --delete 13 "PAC*"` |
 | Create a subdirectory | `cmdwrite -p 8 --mkdir 13 /ACTION/` |
 
@@ -280,6 +281,9 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
   ask before. Every written file is read back and compared; when replacing, the old file is only deleted after that.
 - **Speed:** reading with the fast loader 5 to 6 KB/s, writing 0.7 to 0.9 KB/s. When writing, the DOS of the drive manages
   everything itself. For many files, a complete image with `fdcopy` or `hdcopy` is faster.
+- **`--fast`** writes the blocks directly with the fast loader instead of using the DOS of the drive. The data goes to free
+  blocks first and is compared, then the BAM and the directory are written. After an error, `cmdwrite` restores the old state
+  or asks for a Validate. So far only tested in the simulation, not on real hardware. Date and time of the file stay empty.
 - **Unclosed files** (marked with `*` in the directory) are not deleted by `cmdwrite`. Use the Validate command of the
   DOS, for example `cbmctrl command 13 "V8"` for partition 8.
 

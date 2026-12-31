@@ -272,6 +272,7 @@ welches Laufwerk angeschlossen ist.
 | Mehrere Dateien in ein Unterverzeichnis schreiben | `cmdwrite -p 8 *.prg 13 /ACTION/` |
 | Unter anderem Namen schreiben | `cmdwrite -p 8 --name="PACMAN" pm2.prg 13` |
 | Vorhandene Datei ersetzen | `cmdwrite -p 8 --replace pacman.prg 13` |
+| Schnell schreiben, ohne das DOS (siehe unten) | `cmdwrite -p 8 --fast pacman.prg 13` |
 | Dateien löschen | `cmdwrite -p 8 --delete 13 "PAC*"` |
 | Unterverzeichnis anlegen | `cmdwrite -p 8 --mkdir 13 /ACTION/` |
 
@@ -286,6 +287,10 @@ welches Laufwerk angeschlossen ist.
   danach gelöscht.
 - **Tempo:** Lesen mit dem Schnelllader 5 bis 6 KB/s, Schreiben 0,7 bis 0,9 KB/s. Beim Schreiben verwaltet das DOS des
   Laufwerks alles selbst. Für viele Dateien ist ein ganzes Image mit `fdcopy` oder `hdcopy` schneller.
+- **`--fast`** schreibt mit dem Schnelllader direkt auf die Blöcke statt über das DOS des Laufwerks. Zuerst kommen die Daten in
+  freie Blöcke und werden verglichen, danach BAM und Verzeichnis. Bei einem Fehler stellt `cmdwrite` den alten Stand wieder her
+  oder bittet um ein Validate. Bisher nur in der Simulation getestet, noch nicht auf echter Hardware. Datum und Uhrzeit
+  der Datei bleiben leer.
 - **Unfertige Dateien** (im Verzeichnis mit `*`) löscht `cmdwrite` nicht. Hier hilft das Validate des DOS, zum Beispiel
   `cbmctrl command 13 "V8"` für Partition 8.
 

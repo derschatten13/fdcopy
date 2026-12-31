@@ -11,7 +11,7 @@
 #define ANYDRIVE            /* FD and HD */
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define RVERSION "0.6"
+#define RVERSION "0.7"
 #ifdef CMDWRITE
 #define PROG "cmdwrite"
 #else
@@ -218,10 +218,12 @@ static int open_part(int nr)
 
 /* Follow the subdirectories in pat; *rest = what remains behind the last slash. Returns the entries
  * of the last directory. If dos is given, it gets the path as the DOS needs it: //DIR/SUB/ */
+static int dir_t, dir_s;        /* header of the directory found by follow_path() */
 static Entry *follow_path(char *pat, char **rest, int *count, u8 *head, char *dos)
 {
     Entry *e; char *p, *q; int i, n, l;
-    e = read_dir(part.type == 1 ? 1 : part.type == 4 ? 40 : 18, part.type == 1, &n, head);
+    dir_t = part.type == 1 ? 1 : part.type == 4 ? 40 : 18; dir_s = part.type == 1;
+    e = read_dir(dir_t, dir_s, &n, head);
     if (dos) *dos = 0;
     for (p = pat; *p == '/'; p++) ;
     while ((q = strchr(p, '/'))) {
@@ -234,7 +236,7 @@ static Entry *follow_path(char *pat, char **rest, int *count, u8 *head, char *do
             for (l = (int)strlen(dos), t = 0; t < 16 && e[i].name[t] != 0xA0; t++) dos[l++] = (char)e[i].name[t];
             dos[l++] = '/'; dos[l] = 0;
         }
-        t = e[i].t; s = e[i].s; free(e); e = read_dir(t, s, &n, head);
+        t = dir_t = e[i].t; s = dir_s = e[i].s; free(e); e = read_dir(t, s, &n, head);
         for (p = q + 1; *p == '/'; p++) ;
     }
     *rest = p; *count = n;
