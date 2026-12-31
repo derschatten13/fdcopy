@@ -735,7 +735,7 @@ static DWORD WINAPI step_watch(LPVOID x)
         if (step_end && (int)(GetTickCount() - step_end) > 0) {
             fflush(stdout);
             fprintf(stderr, "\nERROR: No progress while %s.\n"
-                    "Please remove the disk and power-cycle the drive.\n", step_name);
+                    "Please power-cycle the drive%s.\n", step_name, HD ? "" : " (remove the disk before)");
             show_trace(); fflush(stderr); cursor(1); ExitProcess(4);
         }
     }
@@ -746,7 +746,8 @@ static void step(const char *name, int seconds)     /* NULL = finished */
     step_end = 0;
     if (!name) return;
     if (!step_dog) { step_dog = 1; CreateThread(NULL, 0, step_watch, NULL, 0, NULL); }
-    step_name = name; printf("  %s ...\n", name); fflush(stdout);
+    step_name = name; if (seconds > 0) { printf("  %s ...\n", name); fflush(stdout); }
+    if (seconds < 0) seconds = -seconds;        /* negative: do not print the step */
     step_end = (GetTickCount() + seconds * 1000u) | 1;
 }
 

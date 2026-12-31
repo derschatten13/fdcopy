@@ -11,7 +11,7 @@
  */
 #define CMDWRITE
 #include "cmdread.c"
-#define WCH 2               /* channel for writing */
+#define WCH 8               /* channel for writing */
 #define MAXFILES 1000
 
 typedef struct { char *path, name[17], old; int type; u8 *data; long size; } Job;
@@ -77,19 +77,32 @@ static int scratch(const char *pet)
     return fail("Drive reports: %s (the file may be locked)", stat_text);
 }
 
+/* Status while a file is open. No drain() here: its I command would close the file. */
+static int open_status(void)
+{
+    int i, rc = -1;
+    for (i = 0; i < 5; i++) { if ((rc = ok_status()) != GARBLED) return rc; Sleep(100); }
+    return fail("Unintelligible drive status");
+}
+
 static int put_file(const Job *j, const char *pet)
 {
     char c[260]; long pos, m; int rc = 0; DWORD last = GetTickCount(), t1 = last;
     dos_name(c, pet); sprintf(c + strlen(c), ",%c,W", type_name(j->type)[0]);
-    if (p_open(drv, dev, WCH, c, strlen(c))) die("Device %d does not respond", dev);
     note("OPEN", WCH, c, (int)strlen(c));
-    if ((rc = ok_status()) == GARBLED) rc = drain();
+    step("opening the file on the drive", -45);
+    if (p_open(drv, dev, WCH, c, strlen(c))) die("Device %d does not respond", dev);
+    step("waiting for the drive status after opening the file", -45);
+    rc = open_status();
+    step(NULL, 0);
     if (rc < 0) { p_close(drv, dev, WCH); return -1; }              /* nothing was created */
     for (pos = 0; pos < j->size && !rc; pos += m) {
-        m = j->size - pos > 1016 ? 1016 : j->size - pos;            /* 4 blocks */
+        m = j->size - pos > 254 ? 254 : j->size - pos;              /* 1 block */
         if (stop) { rc = fail("Aborted"); break; }
+        step("sending data", -45);
         if (send_data(WCH, j->data + pos, (int)m) < 0) { rc = -1; break; }
-        if ((rc = ok_status()) == GARBLED) rc = drain();            /* e.g. DISK FULL */
+        if (pos / 254 % 8 == 0) { step("waiting for the drive status while writing", -45); rc = open_status(); }     /* e.g. DISK FULL */
+        step(NULL, 0);
         if (!no_progress && GetTickCount() - last > 300) {
             long k = pos + m; last = GetTickCount();
             printf("\r  %-16s  %3ld%%  %ld/%ld bytes, %.1f KB/s ", j->name, k * 100 / j->size, k, j->size, k / 1.024 / (last - t1 ? last - t1 : 1)); fflush(stdout);
@@ -97,9 +110,11 @@ static int put_file(const Job *j, const char *pet)
     }
     if (!no_progress) printf("\r%74s\r", "");
     { char why[400]; strcpy(why, err);
-      p_close(drv, dev, WCH);
+      step("closing the file on the drive", -90);
+      p_close(drv, dev, WCH); note("CLOSE", WCH, "", 0);
       if (!rc && (rc = ok_status()) == GARBLED) rc = drain();
       else if (rc < 0) { drain(); strcpy(err, why); }
+      step(NULL, 0);
       if (rc < 0) {                                                  /* remove the incomplete file */
           strcpy(why, err);
           if (scratch(pet)) fail("%s\nThe incomplete file could not be removed; please delete it: %s", why, j->name);
