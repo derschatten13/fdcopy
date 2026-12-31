@@ -34,6 +34,67 @@ def image(ext, parts, rnd):
     return bytes(d), sysoff
 
 
+def put_files(d, base, typ, size, files, rnd, subdir=False):
+    """Write a directory with files into the partition at offset base (size in 512 byte blocks); scattered chains"""
+    spt = lambda t: 256 if typ == 1 else 40 if typ == 4 else (21, 19, 18, 17)[((t - 1) % 35 + 1 > 17) + ((t - 1) % 35 + 1 > 24) + ((t - 1) % 35 + 1 > 30)]
+    tracks = {1: size // 128, 2: 35, 3: 70, 4: 80}[typ]
+    start, pos = {}, 0
+    for t in range(1, tracks + 1):
+        start[t] = pos
+        pos += spt(t)
+    at = lambda t, s: base + (start[t] + s) * 256
+    dirtrack = {1: (1,), 2: (18,), 3: (18, 53), 4: (40,)}[typ]
+    free = [(t, s) for t in range(1, tracks + 1) if t not in dirtrack for s in range(spt(t))]
+    half = len(free) // 2
+    scattered = free[half:]
+    rnd.shuffle(scattered)
+    free = free[:half]
+    hd = {1: (1, 1), 2: (18, 0), 3: (18, 0), 4: (40, 0)}[typ]
+    first = {1: (1, 34), 2: (18, 1), 3: (18, 1), 4: (40, 3)}[typ]
+    d[at(*hd):at(*hd) + 2] = bytes(first)
+    name = {1: 4, 2: 0x90, 3: 0x90, 4: 4}[typ]
+    d[at(*hd) + name:at(*hd) + name + 16] = b"TITLE".ljust(16, b"\xa0")
+
+    def store(content, from_list):
+        chain = [from_list.pop(0) for _ in range(max(1, (len(content) + 253) // 254))]
+        for i, ts in enumerate(chain):
+            part = content[i * 254:i * 254 + 254]
+            link = bytes(chain[i + 1]) if i + 1 < len(chain) else bytes([0, len(part) + 1])
+            d[at(*ts):at(*ts) + 256] = (link + part).ljust(256, b"\0")
+        return chain
+
+    def directory(where, second, entries):
+        for k in range(0, max(1, len(entries)), 8):
+            ts = where if k == 0 else second
+            d[at(*ts):at(*ts) + 2] = bytes(second) if k + 8 < len(entries) else b"\x00\xff"
+            for i, (n, kind, ts2, count) in enumerate(entries[k:k + 8]):
+                o = at(*ts) + 32 * i
+                d[o + 2:o + 5] = bytes([kind, *ts2])
+                d[o + 5:o + 21] = n.encode().ljust(16, b"\xa0")
+                d[o + 30:o + 32] = bytes([count & 255, count >> 8])
+
+    entries = []
+    for i, (n, content) in enumerate(files.items()):
+        chain = store(content, free if i % 2 else scattered)
+        entries.append((n, 0x82, chain[0], len(chain)))
+    if subdir:
+        h, e = free.pop(0), free.pop(0)
+        chain = store(files["HELLO"], free)
+        d[at(*h):at(*h) + 256] = (bytes(e) + b"H\0" + b"SUB".ljust(16, b"\xa0")).ljust(256, b"\0")
+        directory(e, None, [("INNER", 0x82, chain[0], len(chain))])
+        entries.append(("SUB", 0x86, h, 2))
+    directory(first, (first[0], first[1] + 3), entries)
+
+
+def files_image(parts, files, rnd):
+    d = bytearray(image("d4m", parts, rnd)[0])
+    for nr, typ, start, size in parts:
+        length = {2: 683, 3: 1366}.get(typ, size * 2) * 256
+        d[start * 512:start * 512 + length] = bytes(length)
+        put_files(d, start * 512, typ, size, files, rnd, typ == 1)
+    return bytes(d)
+
+
 def main():
     rnd = random.Random(1)
     with tempfile.TemporaryDirectory() as tmp:
@@ -289,6 +350,64 @@ def main():
             rc, out = run(*args, prog=hd, **env)
             ok = ok and rc == 2 and not os.path.exists(bad) and open(disk, "rb").read() == data
         report("hdcopy rejects wrong drives, partitions and arguments", ok)
+        # fdread and hdread: single files from all partition types and from subdirectories
+        readers = {}
+        for name, flags in (("fdread", []), ("hdread", ["-DHDCOPY"])):
+            readers[name] = os.path.join(tmp, name)
+            subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", *flags, "-I" + os.path.join(here, "posix"),
+                                   "-o", readers[name], os.path.join(src, "cmdread.c"), "-ldl", "-lpthread"])
+        rnd = random.Random(77)
+        files = {"HELLO": rnd.randbytes(3000), "LEVEL1.DATA": rnd.randbytes(254 * 40), "LEVEL2.DATA": rnd.randbytes(254 * 9 + 1),
+                 "A": b"x", "WITH/SLASH": rnd.randbytes(500), "B1": rnd.randbytes(254), "B2": rnd.randbytes(255), "C": rnd.randbytes(77), "D": rnd.randbytes(6000)}
+        disk4 = bytearray(files_image(parts, files, rnd))
+        whole = bytearray(819200)
+        put_files(whole, 0, 4, 1600, files, rnd)
+
+        def folder_ok(folder, names, folder_files):
+            got = {f: open(os.path.join(folder, f), "rb").read() for f in os.listdir(folder)} if os.path.isdir(folder) else {}
+            return got == {n.replace("/", "_") + ".prg": folder_files[n] for n in names}
+
+        for name, env in (("fdread", {}), ("hdread", {"FAKE_ID": "CMD HD"}), ("fdread", {"FAKE_STUCK": 1, "FAKE_TERR": 7}), ("hdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7})):
+            prog = readers[name]
+            ok = True
+            for mode in ("s2", "original"):
+                put(disk4)
+                for nr, _typ, _start, _length in parts:
+                    out_dir = tempfile.mkdtemp(dir=tmp)
+                    rc, out = run("-t", mode, "-p", str(nr), "8", "*", out_dir, prog=prog, **env)
+                    names = [n for n in files]
+                    good = folder_ok(out_dir, names, files) and rc == (1 if nr == 5 else 0)     # partition 5 has a subdirectory
+                    rc, out2 = run("-t", mode, "-p", str(nr), "8", prog=prog, **env)
+                    good = good and rc == 0 and all(n in out2 for n in names) and "blocks free" in out2
+                    out_dir = tempfile.mkdtemp(dir=tmp)
+                    rc, out3 = run("-t", mode, "-p", str(nr), "8", "level?.d*", out_dir, prog=prog, **env)
+                    good = good and rc == 0 and folder_ok(out_dir, ["LEVEL1.DATA", "LEVEL2.DATA"], files)
+                    if not good:
+                        print(name, mode, nr, out[-500:], out2[-500:], out3[-300:])
+                    ok = ok and good
+                out_dir = tempfile.mkdtemp(dir=tmp)
+                rc, out = run("-t", mode, "-p", "5", "8", "/sub/INNER", out_dir, prog=prog, **env)
+                ok = ok and rc == 0 and folder_ok(out_dir, ["INNER"], {"INNER": files["HELLO"]})
+                rc, out = run("-t", mode, "-p", "5", "8", "/SUB/", prog=prog, **env)
+                ok = ok and rc == 0 and "INNER" in out and "HELLO" not in out
+                rc, out = run("-t", mode, "-p", "5", "8", "/NO/X", prog=prog, **env)
+                ok = ok and rc == 2 and "no subdirectory" in out
+                rc, out = run("-t", mode, "-p", "5", "8", "NOTHERE", prog=prog, **env)
+                ok = ok and rc == 1 and "No file" in out and open(disk, "rb").read() == disk4
+                if name == "fdread":
+                    put(whole)
+                    out_dir = tempfile.mkdtemp(dir=tmp)
+                    rc, out = run("-t", mode, "8", "*", out_dir, prog=prog, **env)
+                    ok = ok and rc == 0 and folder_ok(out_dir, list(files), files)
+            report("%s copies files %s" % (name, {k: v for k, v in env.items() if k != "FAKE_ID"} or ""), ok)
+        # damaged directory: endless chain
+        broken = bytearray(disk4)
+        o = parts[2][2] * 512 + 34 * 256
+        broken[o:o + 2] = bytes([1, 34])
+        put(broken)
+        rc, out = run("-p", "5", "8", prog=readers["hdread"], FAKE_ID="CMD HD")
+        rc2, out2 = run("-p", "5", "8", prog=readers["hdread"])
+        report("hdread stops at damaged directories and other drives", rc == 2 and "damaged" in out and rc2 == 2 and "not a CMD HD" in out2)
     try:
         import py65  # noqa: F401
     except ImportError:

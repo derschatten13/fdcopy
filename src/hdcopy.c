@@ -13,11 +13,6 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #define HDVERSION "0.10"
-#ifdef _WIN32
-#define SEP "\\"
-#else
-#define SEP "/"
-#endif
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }

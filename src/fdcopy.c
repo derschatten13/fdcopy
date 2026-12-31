@@ -27,6 +27,11 @@
 #define DRIVE_NAME "CMD FD-2000/FD-4000"
 #endif
 #define BLOCK   256
+#ifdef _WIN32
+#define SEP "\\"
+#else
+#define SEP "/"
+#endif
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
 #define RETRIES retries

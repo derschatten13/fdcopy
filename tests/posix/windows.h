@@ -36,3 +36,4 @@ typedef struct{DWORD dwSize;BOOL bVisible;}CONSOLE_CURSOR_INFO;
 #define SetConsoleCursorInfo(h,c) (void)(h)
 #include <sys/stat.h>
 #define CreateDirectoryA(d,x) mkdir(d,0777)
+#define _strnicmp strncasecmp
