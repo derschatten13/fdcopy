@@ -283,13 +283,16 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
   everything itself. For many files, a complete image with `fdcopy` or `hdcopy` is faster.
 - **`--fast`** writes the blocks directly with the fast loader instead of using the DOS of the drive. The data goes to free
   blocks first and is compared, then the BAM and the directory are written. After an error, `cmdwrite` restores the old state
-  or asks for a Validate. So far only tested in the simulation, not on real hardware. Date and time of the file stay empty.
+  or asks for a Validate. Speed including the comparison: 1.5 to 2.4 KB/s, about two to three times as fast. Date and time of
+  the file stay empty.
 - **Unclosed files** (marked with `*` in the directory) are not deleted by `cmdwrite`. Use the Validate command of the
-  DOS, for example `cbmctrl command 13 "V8"` for partition 8.
+  DOS, for example `cbmctrl command 13 "V8"` for partition 8. Then wait until the LED of the drive is off. This can take
+  some minutes, and the drive does not answer during that time.
 
 **Tested** on a real CMD HD-200 (HD DOS V1.92) with a Native partition: reading, writing, replacing and deleting, also in
-subdirectories. On an FD-4000 (HD disk, Native partition): reading the directory, writing and deleting. On the FD-2000
-and with 1541, 1571 and 1581 partitions only simulated so far.
+subdirectories. On an FD-4000 (HD disk, Native partition): reading, writing, replacing and deleting.
+`--fast` on both drives with files up to 439 KB: identical content, and a Validate did not change the number of free blocks.
+On the FD-2000 and with 1541, 1571 and 1581 partitions only simulated so far.
 
 ## Creating empty images
 

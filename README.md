@@ -289,14 +289,16 @@ welches Laufwerk angeschlossen ist.
   Laufwerks alles selbst. Für viele Dateien ist ein ganzes Image mit `fdcopy` oder `hdcopy` schneller.
 - **`--fast`** schreibt mit dem Schnelllader direkt auf die Blöcke statt über das DOS des Laufwerks. Zuerst kommen die Daten in
   freie Blöcke und werden verglichen, danach BAM und Verzeichnis. Bei einem Fehler stellt `cmdwrite` den alten Stand wieder her
-  oder bittet um ein Validate. Bisher nur in der Simulation getestet, noch nicht auf echter Hardware. Datum und Uhrzeit
-  der Datei bleiben leer.
+  oder bittet um ein Validate. Tempo mit Vergleich: 1,5 bis 2,4 KB/s, also etwa zwei- bis dreimal so
+  schnell. Datum und Uhrzeit der Datei bleiben leer.
 - **Unfertige Dateien** (im Verzeichnis mit `*`) löscht `cmdwrite` nicht. Hier hilft das Validate des DOS, zum Beispiel
-  `cbmctrl command 13 "V8"` für Partition 8.
+  `cbmctrl command 13 "V8"` für Partition 8. Danach warten, bis die LED des Laufwerks aus ist. Das kann einige Minuten
+  dauern, und so lange antwortet das Laufwerk nicht.
 
 **Getestet** an einer echten CMD HD-200 (HD-DOS V1.92) mit einer Native-Partition: Lesen, Schreiben, Ersetzen und Löschen,
-auch in Unterverzeichnissen. An einer FD-4000 (HD-Diskette, Native-Partition): Lesen des Verzeichnisses, Schreiben und
-Löschen. An der FD-2000 und mit 1541-, 1571- und 1581-Partitionen bisher nur in der Simulation.
+auch in Unterverzeichnissen. An einer FD-4000 (HD-Diskette, Native-Partition): Lesen, Schreiben, Ersetzen und Löschen.
+`--fast` an beiden Laufwerken mit Dateien bis 439 KB: Inhalt identisch, und ein Validate änderte die Zahl der freien Blöcke
+nicht. An der FD-2000 und mit 1541-, 1571- und 1581-Partitionen bisher nur in der Simulation.
 
 ## Leere Images anlegen
 
