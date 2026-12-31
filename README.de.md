@@ -162,7 +162,7 @@ Ein `.d81` (3200 Blöcke) wurde in 3:18 geschrieben (FD-4000), in 1:10 geprüft 
 | `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |
 | CMD-DD-Disketten (`.d1m`), eine Native-Partition | formatiert, eingelesen, geschrieben und geprüft (fast leere Diskette) | noch nicht bestätigt | ja |
 | `.d81` in 1581-Partitionen (`-P`) | ja (HD, beide Partitionen) | noch nicht bestätigt | ja |
-| Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | mit Version 2.16 oder neuer noch nicht bestätigt | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
+| Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | ja (HD), geschrieben und geprüft | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
 
 Rückmeldungen sind willkommen.
 
@@ -171,9 +171,9 @@ Rückmeldungen sind willkommen.
 - **Eigene Aufteilungen:** Alles außer einer großen Native-Partition oder reinen 1581-Partitionen legt fdcopy an,
   indem es die Partitionstabelle im Systembereich der Diskette direkt schreibt. Die Tabelle wird vor und nach dem
   Schreiben geprüft. Eventuell muss die Diskette kurz herausgenommen und wieder eingelegt werden, damit das Laufwerk
-  die neue Tabelle einliest. An einer echten FD-2000 funktioniert das, an einer FD-4000 ist es noch nicht bestätigt.
-  Alternativ kann man die Partitionen vorher mit den CMD FD-Tools anlegen. Passen sie zum Image, schreibt fdcopy sie
-  ohne Formatieren.
+  die neue Tabelle einliest. Das funktioniert an einer echten FD-2000 und FD-4000 mit HD-Disketten, auf ED- und
+  DD-Disketten sind gemischte Aufteilungen noch nicht bestätigt. Passen die Partitionen auf der Diskette schon zum
+  Image, schreibt fdcopy sie ohne Formatieren.
 - **Systembereich:** Die Inhalte der Partitionen werden Block für Block kopiert, der Systembereich nicht. Beim Einlesen
   wird er aus der Partitionsliste nachgebaut.
 - **Kopierschutz** wird nicht unterstützt, nur die logischen Blöcke der Partitionen.
