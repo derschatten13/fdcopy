@@ -216,6 +216,19 @@ def main():
         put(data)
         rc, out = run("-p", "6", img, "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD", FAKE_LOST0=1)
         report("hdcopy handles a lost first block", ok and rc == 2 and "Test write" in out)
+        ok = True
+        for tracks, title in ((1, "A"), (5, "SMALL"), (10, "MY GAMES,AB"), (255, "0123456789ABCDEF")):
+            img2 = os.path.join(tmp, "empty%d.dnp" % tracks)
+            rc, out = run("-C", str(tracks), title, img2, prog=hd)
+            e = open(img2, "rb").read() if rc == 0 else bytes(1024)
+            bam = e[2 * 256 + 32:2 * 256 + 32 + tracks * 32]
+            ok = ok and rc == 0 and len(e) == tracks * 65536 and e[256 + 32:256 + 34] == b"\1\1" and e[256 + 2] == 72 \
+                and sum(bin(x).count("1") for x in bam) == tracks * 256 - 35 and e[520] == tracks
+        ok = ok and run("-C", "5", "X", img2, prog=hd)[0] == 2 and run("-C", "256", "X", img2 + "x.dnp", prog=hd)[0] == 2 \
+            and run("-C", "5", "X" * 17, img2 + "x.dnp", prog=hd)[0] == 2 and run("-C", "5", "X", img2 + "x.d81", prog=hd)[0] == 2
+        put(data)
+        rc, out = run("-p", "5", os.path.join(tmp, "empty10.dnp"), "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD")
+        report("hdcopy creates empty images", ok and rc == 0 and "Verify OK" in out)
         put(data)
         short = os.path.join(tmp, "short.d81")
         with open(short, "wb") as f:
