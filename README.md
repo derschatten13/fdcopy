@@ -222,6 +222,9 @@ Schreiben und 78 Minuten beim Vergleichen.
 | `.d81` in 1581-Partitionen (`-P`) | ja (HD, beide Partitionen) | noch nicht bestätigt | ja |
 | Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | ja (HD), geschrieben und geprüft | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
 
+**Praxistest:** Ein Spiel (Metal Dust) lädt auf echter Hardware einwandfrei von ED-, HD- und DD-Disketten, die mit
+fdcopy geschrieben wurden.
+
 Rückmeldungen sind willkommen.
 
 ### Bekannte Einschränkungen

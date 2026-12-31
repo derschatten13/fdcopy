@@ -217,6 +217,9 @@ write and 78 minutes to compare.
 | `.d81` to 1581 partitions (`-P`) | yes (HD, both partitions) | not yet confirmed | yes |
 | Creating mixed partition layouts (1541, 1571, Native, 1581) | yes (HD), written and verified | yes (HD), written, verified and read, identical to the original image | yes |
 
+**Practical test:** a game (Metal Dust) loads on real hardware without problems from ED, HD and DD disks written with
+fdcopy.
+
 Reports are welcome.
 
 ### Known limitations
