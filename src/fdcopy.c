@@ -295,7 +295,11 @@ static void select_part(int nr)
         if (current_part() != nr) die("Cannot select partition %d", nr);
     }
 #ifdef HDCOPY
-    if (command("I") < 0) die("%s\nPartition %d is damaged or not formatted.", err, nr);
+    {   /* An error message is no obstacle: a damaged or empty partition can be written, too, and
+         * unreadable blocks are reported when they are read. */
+        int rc = command("I");
+        if (rc < 0 && rc > -120) die("%s", err);
+    }
 #else
     if (command("I") < 0) die("%s\nThe disk is damaged or incompletely formatted. Try --format, or use another disk.", err);
 #endif

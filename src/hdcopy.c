@@ -13,7 +13,7 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #include <ctype.h>
-#define HDVERSION "0.5"
+#define HDVERSION "0.6"
 #ifdef _WIN32
 #define SEP "\\"
 #else

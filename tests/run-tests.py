@@ -180,7 +180,7 @@ def main():
         # hdcopy: writing must change exactly one partition
         rnd = random.Random(9)
         ext = {1: "dnp", 2: "d64", 3: "d71", 4: "d81"}
-        for fault in ({}, {"FAKE_STUCK": 1}, {"FAKE_TERR": 7}):
+        for fault in ({}, {"FAKE_STUCK": 1}, {"FAKE_TERR": 7}, {"FAKE_BADBAM": 1}):
             for mode in ("s2", "original"):
                 ok = True
                 for nr, typ, start, length in parts:
