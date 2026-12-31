@@ -12,6 +12,7 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 - **Fast verify:** the drive calculates the checksums itself, so the data is not sent back over the cable.
 - Formats unformatted disks automatically.
 - Includes **`fdformat`** to format empty disks.
+- Includes **`hdcopy`** to save and write the partitions of a **CMD HD** (experimental).
 
 > **Warning:** when writing, a disk with a matching layout is overwritten **without asking**. Use `--ask` to get a
 > confirmation prompt, and write-protect disks you care about. `fdformat` erases the disk without asking.
@@ -25,7 +26,9 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 
 ## Installation
 
-Download [`bin/fdcopy.exe`](bin/fdcopy.exe) and [`bin/fdformat.exe`](bin/fdformat.exe) and copy them anywhere, for example to `C:\Program Files\opencbm`.
+Download [`bin/fdcopy.exe`](bin/fdcopy.exe), [`bin/fdformat.exe`](bin/fdformat.exe) and, if needed,
+[`bin/hdcopy.exe`](bin/hdcopy.exe) and copy them anywhere, for example to `C:\Program Files\opencbm`. If this folder is
+in the `Path` environment variable, the commands work everywhere.
 The programs are not signed, so Windows may show a warning at the first start.
 
 Test the connection. This does not write any data to the disk (12 is the device number of the drive):
@@ -110,6 +113,7 @@ One of `SOURCE` and `TARGET` is an image file, the other one is a device number 
 | `-i`, `--info` | show the contents of an image or the partitions of a disk |
 | `-c`, `--check` | compare a disk with an image |
 | `-S`, `--speed-test` | test the fast loader without touching the disk contents |
+| `-C`, `--create` | create an empty image, see [below](#creating-empty-images) |
 | `-t`, `--transfer=MODE` | `auto` (default, same as `serial2`), `serial2`/`s2` (fast loader), `original` (slow, standard protocol) |
 | `-r`, `--retry-count=COUNT` | number of retries (default 3) |
 | `-b`, `--bam-only` | write allocated blocks only, see below |
@@ -189,6 +193,77 @@ format it unless `--force` is given. `--ask` asks before formatting. For other p
 
 `0` success, `1` differences or unreadable blocks (or not confirmed with `--ask`), `2` error, `3` aborted,
 `4` the drive stopped responding.
+
+## hdcopy: CMD HD (experimental)
+
+`hdcopy` copies partitions of a **CMD HD** to images on the PC and back. It uses the same fast loader.
+
+> **Warning:** writing replaces the complete contents of the selected partition. `hdcopy` always asks before. Make a
+> backup with `--all` first.
+
+| Task | Command |
+|---|---|
+| Show the partitions | `hdcopy -i 13` |
+| Save all partitions to a folder | `hdcopy -a 13 D:\HD-Backup` |
+| Save one partition | `hdcopy -p 8 13 games.dnp` |
+| Write an image to a partition and verify it | `hdcopy -p 8 games.dnp 13` |
+| Compare a partition with an image | `hdcopy -c -p 8 games.dnp 13` |
+| Create an empty image | `hdcopy -C 50 "GAMES,01" games.dnp`, see [below](#creating-empty-images) |
+| Test the fast loader | `hdcopy -S 13` |
+
+`13` is the device number of the HD. For reading, it comes before the image, for writing behind it.
+
+| Partition | Image |
+|---|---|
+| 1541 | `.d64` (174848 bytes) |
+| 1571 | `.d71` (349696 bytes) |
+| 1581, 1581 CP/M | `.d81` (819200 bytes) |
+| Native | `.dnp`, exactly as large as the partition |
+
+**Your own Native images:** `hdcopy -i` shows the size of the partition under `Tracks`. Create an empty image of this
+size with `--create`, fill it, for example with DirMaster, and write it.
+
+**Backup:** `--all` skips existing files, so an aborted backup can be continued. Use a new folder for a new backup. The
+HD DOS and the partition table are not included. To restore a backup to a new drive, you need the CMD HD Utilities.
+
+| Option | Meaning |
+|---|---|
+| `-i`, `--info` | show the partitions |
+| `-a`, `--all` | save all partitions to a folder |
+| `-p`, `--partition=N` | read, write or check this partition (1-254) |
+| `-c`, `--check` | compare a partition with an image, do not write |
+| `-C`, `--create` | create an empty image |
+| `-S`, `--speed-test` | test the fast loader without touching the disk |
+| `-P`, `--park` / `-U`, `--unpark` | park the heads / start the drive again |
+| `-I`, `--ignore-errors` | replace unreadable blocks by empty ones when reading |
+| `-t`, `-r`, `-n`, `-q`, `-@`, `-L`, `-h`, `-V` | same as `fdcopy` |
+
+**Tested** on a real CMD HD-200 with HD DOS V1.92: complete backup of 11 partitions (27.5 MB in 84 minutes, no errors),
+reading all types, writing 1541, 1571, 1581 CP/M and Native. Writing to normal 1581 partitions: @@EN@@.
+
+**Limitations:**
+
+- In partitions of type **1581 CP/M**, the boot block (track 1, sector 0) is not written. The normal write command of the
+  HD DOS does not change it either.
+- **Parking:** on the tested HD, the drive started again at once, also with the original program from CMD. According to
+  the manual, the built-in drive parks itself when it is switched off.
+- `hdcopy` cannot create or delete partitions. Use the CMD HD-TOOLS for this.
+
+## Creating empty images
+
+`fdcopy` and `hdcopy` can create empty, formatted images, which can be filled with DirMaster, for example. The extension
+selects the type. No drive is needed for this.
+
+| Command | Result |
+|---|---|
+| `fdcopy -C "NAME,01" new.d64` | 1541, 664 blocks free |
+| `fdcopy -C "NAME,01" new.d71` | 1571, 1328 blocks free |
+| `fdcopy -C "NAME,01" new.d81` | 1581, 3160 blocks free |
+| `fdcopy -C "NAME,01" new.d2m` | HD disk, one Native partition (`.d1m` and `.d4m` likewise) |
+| `fdcopy -C 1581 "NAME,01" new.d2m` | HD disk, two 1581 partitions (`.d1m` one, `.d4m` four) |
+| `hdcopy -C 50 "NAME,01" new.dnp` | Native partition with 50 tracks, see `hdcopy -i` for the size |
+
+The ID after the comma is optional. Existing files are never overwritten.
 
 ## Speed
 
@@ -277,9 +352,10 @@ python3 tests/run-tests.py
 |---|---|
 | `src/fdcopy.c` | the program |
 | `src/fdformat.c` | fdformat, shares its drive functions with `fdcopy.c` |
-| `src/turbo.s` | fast loader, 65C02 code for the drive |
+| `src/hdcopy.c` | hdcopy, shares the drive functions of `fdcopy.c` |
+| `src/turbo.s` | fast loader, 65C02 code for FD and HD |
 | `src/check.s` | fast verify, 65C02 code for the drive |
-| `src/turbo_inc.h` | assembled drive code, generated by `src/mkturbo.py` |
+| `src/turbo_inc.h`, `src/turbohd_inc.h` | assembled drive code, generated by `src/mkturbo.py` |
 | `tests/` | simulated drive and tests |
 | `bin/` | ready-to-use Windows programs |
 

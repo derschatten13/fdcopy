@@ -12,8 +12,7 @@
 #define HDCOPY
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#include <ctype.h>
-#define HDVERSION "0.9"
+#define HDVERSION "0.10"
 #ifdef _WIN32
 #define SEP "\\"
 #else
@@ -282,38 +281,6 @@ static int hd_all(const char *dir, int ignore)
     return rc;
 }
 
-/* Create an empty, formatted Native partition image (layout: CMD FD manual, appendix C).
- * title = NAME or NAME,ID */
-static int hd_create(int tracks, const char *title, const char *path)
-{
-    const char *id = strchr(title, ','); size_t len = id ? (size_t)(id - title) : strlen(title), i; long b;
-    u8 *d, *h, *m, c1 = '0', c2 = '1'; FILE *f;
-    const char *ext = strrchr(path, '.');
-    if (!ext || _stricmp(ext + 1, "dnp")) die("The name of the image must end with .dnp");
-    if (len < 1 || len > 16) die("The disk name must have 1 to 16 characters");
-    if (id) { if (strlen(id + 1) != 2) die("The disk ID must have two characters");
-              c1 = (u8)toupper((u8)id[1]); c2 = (u8)toupper((u8)id[2]); }
-    for (i = 0; i < len; i++) { int c = toupper((u8)title[i]);
-        if (c < 32 || c > 95 || strchr("\",:=*?$@\\_^", c)) die("The disk name contains an invalid character"); }
-    if ((f = fopen(path, "rb"))) die("%s already exists; please choose another name", path);
-    if (!(d = calloc(tracks, 65536))) die("Out of memory");
-    h = d + 256;                                                    /* 1/1: header of the root directory */
-    h[0] = 1; h[1] = 34; h[2] = 'H'; memset(h + 4, 0xA0, 25);
-    for (i = 0; i < len; i++) h[4 + i] = (u8)toupper((u8)title[i]);
-    h[22] = c1; h[23] = c2; h[25] = '1'; h[26] = 'H'; h[32] = h[33] = 1;
-    m = d + 2 * 256;                                                /* 1/2 - 1/33: BAM, 1 = free */
-    m[2] = 'H'; m[3] = 0xB7; m[4] = c1; m[5] = c2; m[6] = 0xC0; m[8] = (u8)tracks;
-    memset(m + 32, 0xFF, 8192 - 32);
-    for (b = 0; b < 35; b++) m[32 + b / 8] &= (u8)~(0x80 >> b % 8);
-    d[34 * 256 + 1] = 0xFF;                                         /* 1/34: empty directory block */
-    f = fopen(path, "wb");
-    if (!f || fwrite(d, 65536, tracks, f) != (size_t)tracks || fclose(f)) die("Cannot write %s", path);
-    free(d);
-    printf("Created: %s\nEmpty Native image with %d tracks for a partition with %ld blocks, %ld blocks free.\n",
-           path, tracks, tracks * 256L, tracks * 256L - 35);
-    return 0;
-}
-
 /* Park or unpark the heads: job $FA (stop unit) or $F8 (start unit) in the first slot of the job
  * queue, for the drive that is selected there (normally the built-in one). The drive may be deaf
  * while it does this. No I command afterwards, because that would access the disk. */
@@ -345,7 +312,7 @@ static void hd_usage(FILE *f)
 "       hdcopy --all DEVICE FOLDER\n"
 "       hdcopy --speed-test DEVICE\n"
 "       hdcopy --park|--unpark DEVICE\n"
-"       hdcopy --create=TRACKS NAME[,ID] IMAGE"
+"       hdcopy --create [TRACKS|1581] NAME[,ID] IMAGE"
 "\n"
 "Copy partitions of a CMD HD to .d64/.d71/.d81/.dnp disk images and vice versa\n"
 "\n"
@@ -361,8 +328,7 @@ static void hd_usage(FILE *f)
 "\n"
 "  -i, --info                show the partitions of the hard drive\n"
 "  -S, --speed-test          test the fast loader without touching the disk\n"
-"  -C, --create=TRACKS       create an empty .dnp image; TRACKS = size of the\n"
-"                            partition as shown by --info (1-255)\n"
+CREATE_HELP("hdcopy")
 "  -P, --park                park the heads, e.g. before transport\n"
 "  -U, --unpark              start the hard drive again after --park\n"
 "  -c, --check               compare a partition with an image, do not write\n"
@@ -395,12 +361,12 @@ int main(int argc, char **argv)
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
         {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'},
-        {"create", 1, 0, 'C'}, {"park", 0, 0, 'P'}, {"check", 0, 0, 'c'}, {"unpark", 0, 0, 'U'}, {"partition", 1, 0, 'p'},
+        {"create", 0, 0, 'C'}, {"park", 0, 0, 'P'}, {"check", 0, 0, 'c'}, {"unpark", 0, 0, 'U'}, {"partition", 1, 0, 'p'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"ignore-errors", 0, 0, 'I'},
         {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, all = 0, check = 0, create = 0, writing, n, rc;
     if (argc < 2) { hd_usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qniSPUC:cap:t:r:IL:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qniSPUCcap:t:r:IL:", lo, NULL)) != -1) switch (o) {
         case 'h': hd_usage(stdout); return 0;
         case 'V': printf("hdcopy %s\n", HDVERSION); return 0;
         case '@': adapter = optarg; break;
@@ -410,7 +376,7 @@ int main(int argc, char **argv)
             if (mode && mode != o) die("Only one of --info, --speed-test, --park and --unpark can be used"); mode = o; break;
         case 'a': all = 1; break;
         case 'c': check = 1; break;
-        case 'C': create = (int)number(optarg, 1, 255, "--create"); break;
+        case 'C': create = 1; break;
         case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;
         case 't':
             l = strlen(optarg);
@@ -426,11 +392,11 @@ int main(int argc, char **argv)
     }
     n = argc - optind;
     if (create) {
-        if (mode || all || check || nr) die("--create cannot be combined with other actions");
-        if (n != 2) { fprintf(stderr, "hdcopy: --create needs a disk name and an image name\nTry `hdcopy --help' for more information.\n"); return 2; }
+        if (n != 2 && n != 3) { fprintf(stderr, "hdcopy: --create needs a disk name and an image name\nTry `hdcopy --help' for more information.\n"); return 2; }
         if (quiet && !freopen("NUL", "w", stdout)) return 2;
+        if (mode || all || check || nr) die("--create cannot be combined with other actions");
         printf("hdcopy %s\n", HDVERSION);
-        return hd_create(create, argv[optind], argv[optind + 1]);
+        return create_image(n == 3 ? argv[optind] : NULL, argv[argc - 2], argv[argc - 1]);
     }
     if (n != (mode ? 1 : 2)) { fprintf(stderr, "hdcopy: wrong number of arguments\nTry `hdcopy --help' for more information.\n"); return 2; }
     if (mode ? !is_device(argv[optind]) : is_device(argv[optind]) == is_device(argv[optind + 1]))

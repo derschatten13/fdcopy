@@ -11,13 +11,14 @@
  * either version 2 of the License, or (at your option) any later version.
  */
 #include <windows.h>
+#include <ctype.h>
 #include <getopt.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.19"
+#define VERSION "2.20"
 #ifdef HDCOPY
 #define DRIVE_ID "CMD HD"
 #define DRIVE_NAME "CMD HD"
@@ -1321,6 +1322,113 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
     return b ? 1 : 0;
 }
 
+/* ---- Create empty, formatted images ---- */
+static u8 new_name[16], new_id[2]; static int new_len;
+static void put_name(u8 *d) { memset(d, 0xA0, 16); memcpy(d, new_name, new_len); }
+
+static void new_1541(u8 *d, int sides)          /* 1541 and 1571 */
+{
+    u8 *b = d + 357 * 256, *b2 = d + (683 + 357) * 256; int t, i, n; unsigned long m;
+    b[0] = 18; b[1] = 1; b[2] = 'A'; b[3] = sides == 2 ? 0x80 : 0;
+    for (t = 1; t <= 35; t++) {
+        n = spt41(t); m = (1UL << n) - 1;
+        if (sides == 2) {                       /* second side; track 53 is reserved */
+            unsigned long m2 = t == 18 ? 0 : m;
+            b[0xDD + t - 1] = (u8)(t == 18 ? 0 : n);
+            for (i = 0; i < 3; i++) b2[(t - 1) * 3 + i] = (u8)(m2 >> 8 * i);
+        }
+        if (t == 18) { m &= ~3UL; n -= 2; }
+        b[t * 4] = (u8)n;
+        for (i = 0; i < 3; i++) b[t * 4 + 1 + i] = (u8)(m >> 8 * i);
+    }
+    memset(b + 0x90, 0xA0, 27); put_name(b + 0x90); memcpy(b + 0xA2, new_id, 2); b[0xA5] = '2'; b[0xA6] = 'A';
+    d[358 * 256 + 1] = 0xFF;                    /* 18/1: empty directory block */
+}
+
+static void new_1581(u8 *d)
+{
+    u8 *h = d + 39 * 40 * 256, *b; int k, t;
+    h[0] = 40; h[1] = 3; h[2] = 'D'; memset(h + 4, 0xA0, 25); put_name(h + 4);
+    memcpy(h + 22, new_id, 2); h[25] = '3'; h[26] = 'D';
+    for (k = 0; k < 2; k++) {
+        b = h + 256 + k * 256; b[0] = k ? 0 : 40; b[1] = k ? 0xFF : 2; b[2] = 'D'; b[3] = 0xBB;
+        memcpy(b + 4, new_id, 2); b[6] = 0xC0;
+        for (t = 0; t < 40; t++) { b[16 + t * 6] = 40; memset(b + 17 + t * 6, 0xFF, 5); }
+    }
+    h[256 + 16 + 39 * 6] = 36; h[256 + 17 + 39 * 6] = 0xF0;     /* track 40: 4 blocks used */
+    h[3 * 256 + 1] = 0xFF;
+}
+
+static void new_native(u8 *d, int tracks)       /* layout: CMD FD manual, appendix C */
+{
+    u8 *h = d + 256, *m = d + 2 * 256; int b;
+    h[0] = 1; h[1] = 34; h[2] = 'H'; memset(h + 4, 0xA0, 25); put_name(h + 4);
+    memcpy(h + 22, new_id, 2); h[25] = '1'; h[26] = 'H'; h[32] = h[33] = 1;
+    m[2] = 'H'; m[3] = 0xB7; memcpy(m + 4, new_id, 2); m[6] = 0xC0; m[8] = (u8)tracks;
+    memset(m + 32, 0xFF, 8192 - 32);
+    for (b = 0; b < 35; b++) m[32 + b / 8] &= (u8)~(0x80 >> b % 8);
+    d[34 * 256 + 1] = 0xFF;
+}
+
+/* The file extension selects the type. opt = number of tracks for .dnp, "1581" for .d1m/.d2m/.d4m
+ * with 1581 partitions instead of one Native partition, NULL = not given; title = NAME or NAME,ID */
+static int create_image(const char *opt, const char *title, const char *path)
+{
+    const char *id = strchr(title, ','), *ext = strrchr(path, '.'); int i, n = 0, tracks = 0; long size; u8 *d; FILE *f;
+    size_t len = id ? (size_t)(id - title) : strlen(title); Part p[4]; const Fmt *m = NULL;
+    if (!ext) die("The image name needs an extension: .d64, .d71, .d81, .dnp, .d1m, .d2m or .d4m");
+    ext++;
+    for (i = 0; i < 3; i++) if (!_stricmp(ext, FMT[i].name)) m = &FMT[i];
+    if (len < 1 || len > 16) die("The disk name must have 1 to 16 characters");
+    if (id && strlen(id + 1) != 2) die("The disk ID must have two characters");
+    for (i = 0; title[i]; i++) { int c = toupper((u8)title[i]);
+        if (c < 32 || c > 95 || strchr("\":=*?$@\\_^", c) || (c == ',' && &title[i] != id)) die("The disk name contains an invalid character"); }
+    new_len = (int)len; for (i = 0; i < new_len; i++) new_name[i] = (u8)toupper((u8)title[i]);
+    for (i = 0; i < 2; i++) new_id[i] = id ? (u8)toupper((u8)id[1 + i]) : (u8)("01"[i]);
+    if (!_stricmp(ext, "d64")) size = 683 * 256L;
+    else if (!_stricmp(ext, "d71")) size = 1366 * 256L;
+    else if (!_stricmp(ext, "d81")) size = D81SIZE;
+    else if (!_stricmp(ext, "dnp")) {
+        if (!opt) die("A .dnp image needs its size in tracks (1-255), which is the number of blocks divided by 256");
+        for (i = 0; opt[i]; i++) if (!isdigit((u8)opt[i])) break;
+        tracks = i && !opt[i] && i < 4 ? atoi(opt) : 0;
+        if (tracks < 1 || tracks > 255) die("Invalid number of tracks: %s (1-255)", opt);
+        size = tracks * 65536L;
+    } else if (m) size = m->size;
+    else die("Unknown image type: .%s", ext);
+    if (opt && !tracks && (!m || strcmp(opt, "1581"))) die(m ? "Only 1581 can be given here for a .%s image" : "The size of a .%s image is fixed", ext);
+    if ((f = fopen(path, "rb"))) die("%s already exists; please choose another name", path);
+    if (!(d = calloc(1, size))) die("Out of memory");
+    if (m) {
+        long full = m->sysoff / 512;
+        memset(p, 0, sizeof p);
+        for (i = 0; i < 4; i++) {
+            char nm[17]; if (opt ? (i + 1) * 1600L > full : i) break;
+            p[i].nr = i + 1; p[i].type = opt ? 4 : 1; p[i].start = i * 1600L; p[i].size = opt ? 1600 : full / 128 * 128;
+            memset(p[i].name, 0xA0, 16); sprintf(nm, "PARTITION %d", i + 1); memcpy(p[i].name, nm, strlen(nm));
+            if (opt) new_1581(d + p[i].start * 512); else new_native(d, (int)(p[i].size / 128));
+        }
+        n = i; build_system(d + m->sysoff, m->sysoff, p, n);
+    }
+    else if (tracks) new_native(d, tracks);
+    else if (size == D81SIZE) new_1581(d);
+    else new_1541(d, size > 200000 ? 2 : 1);
+    f = fopen(path, "wb");
+    if (!f || fwrite(d, 1, size, f) != (size_t)size || fclose(f)) die("Cannot write %s", path);
+    free(d);
+    printf("Created: %s (empty, %ld bytes)\n", path, size);
+    if (m) show(p, n);
+    if (tracks) printf("It fits a Native partition with %d tracks = %d blocks.\n", tracks, tracks * 256);
+    return 0;
+}
+#define CREATE_HELP(prog) \
+"  -C, --create              create an empty image; the extension selects the type:\n" \
+"                              " prog " -C NAME[,ID] IMAGE         .d64 .d71 .d81\n" \
+"                              " prog " -C TRACKS NAME[,ID] IMAGE  .dnp\n" \
+"                              " prog " -C [1581] NAME[,ID] IMAGE  .d1m .d2m .d4m\n" \
+"                            TRACKS = size of the Native partition (1-255);\n" \
+"                            1581 = 1581 partitions instead of a Native partition\n"
+
 static long number(const char *s, long lo, long hi, const char *what)
 { char *e; long v = strtol(s, &e, 10);
   if (!*s || *e || v < lo || v > hi) die("%s: number from %ld to %ld expected", what, lo, hi);
@@ -1336,6 +1444,7 @@ static void usage(FILE *f)
 "       fdcopy --info IMAGE|DEVICE\n"
 "       fdcopy --check IMAGE DEVICE\n"
 "       fdcopy --speed-test DEVICE\n"
+"       fdcopy --create [TRACKS|1581] NAME[,ID] IMAGE\n"
 "Copy .d1m/.d2m/.d4m/.d81 disk images to a CMD FD-2000/FD-4000 and vice versa\n"
 "\n"
 "SOURCE and TARGET are an image file and a device number (4-30), in either order.\n"
@@ -1355,6 +1464,7 @@ static void usage(FILE *f)
 "                            partitions of the disk in DEVICE\n"
 "  -c, --check               compare a disk with an image, do not write\n"
 "  -S, --speed-test          test the fast loader without touching the disk\n"
+CREATE_HELP("fdcopy")
 "\n"
 "  -t, --transfer=TRANSFER   set transfermode; valid modes:\n"
 "                              auto (default, same as serial2)\n"
@@ -1388,7 +1498,7 @@ int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
-        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"check", 0, 0, 'c'}, {"speed-test", 0, 0, 'S'},
+        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"check", 0, 0, 'c'}, {"speed-test", 0, 0, 'S'}, {"create", 0, 0, 'C'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"bam-only", 0, 0, 'b'}, {"format", 0, 0, 'f'},
         {"no-verify", 0, 0, 'N'}, {"ask", 0, 0, 'a'}, {"dry-run", 0, 0, 'd'}, {"ignore-errors", 0, 0, 'I'},
         {"partition", 1, 0, 'p'}, {"target-partition", 1, 0, 'P'}, {"resume", 1, 0, 'R'},
@@ -1398,14 +1508,14 @@ int main(int argc, char **argv)
     long from = 0;
 
     if (argc < 2) { usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qnicSt:r:bfNadIp:P:R:L:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qnicSCt:r:bfNadIp:P:R:L:", lo, NULL)) != -1) switch (o) {
         case 'h': usage(stdout); return 0;
         case 'V': printf("fdcopy %s\n", VERSION); return 0;
         case '@': adapter = optarg; break;
         case 'q': quiet = no_progress = 1; break;
         case 'n': no_progress = 1; break;
-        case 'i': case 'c': case 'S':
-            if (mode && mode != o) die("Only one of --info, --check and --speed-test can be used");
+        case 'i': case 'c': case 'S': case 'C':
+            if (mode && mode != o) die("Only one of --info, --check, --speed-test and --create can be used");
             mode = o; break;
         case 't':
             l = strlen(optarg);
@@ -1428,6 +1538,12 @@ int main(int argc, char **argv)
         default: fprintf(stderr, "Try `fdcopy --help' for more information.\n"); return 2;
     }
     n = argc - optind; a = n > 0 ? argv[optind] : ""; b = n > 1 ? argv[optind + 1] : "";
+    if (mode == 'C') {
+        if (n != 2 && n != 3) { fprintf(stderr, "fdcopy: --create needs a disk name and an image name\nTry `fdcopy --help' for more information.\n"); return 2; }
+        if (quiet && !freopen("NUL", "w", stdout)) return 2;
+        printf("fdcopy %s\n", VERSION);
+        return create_image(n == 3 ? argv[optind] : NULL, argv[argc - 2], argv[argc - 1]);
+    }
     if (n != (mode == 'i' || mode == 'S' ? 1 : 2)) {
         fprintf(stderr, "fdcopy: wrong number of arguments\nTry `fdcopy --help' for more information.\n"); return 2; }
     if (n == 2 && is_device(a) == is_device(b)) die("Exactly one of SOURCE and TARGET must be a device number");

@@ -12,6 +12,7 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - **Schnelle Prüfung:** Das Laufwerk berechnet die Prüfsummen selbst, die Daten müssen nicht zurück über das Kabel.
 - Formatiert unformatierte Disketten automatisch.
 - Enthält **`fdformat`** zum Formatieren leerer Disketten.
+- Enthält **`hdcopy`** zum Sichern und Beschreiben der Partitionen einer **CMD HD** (experimentell).
 
 > **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
 > `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
@@ -27,9 +28,9 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 
 ## Installation
 
-[`bin/fdcopy.exe`](bin/fdcopy.exe) und [`bin/fdformat.exe`](bin/fdformat.exe) herunterladen und in
-einen beliebigen Ordner kopieren, zum Beispiel nach
-`C:\Program Files\opencbm`. Die Programme sind nicht signiert, deshalb kann Windows beim ersten Start warnen.
+[`bin/fdcopy.exe`](bin/fdcopy.exe), [`bin/fdformat.exe`](bin/fdformat.exe) und bei Bedarf
+[`bin/hdcopy.exe`](bin/hdcopy.exe) herunterladen und in einen beliebigen Ordner kopieren, zum Beispiel nach
+`C:\Program Files\opencbm`. Steht dieser Ordner in der Umgebungsvariable `Path`, funktionieren die Befehle überall. Die Programme sind nicht signiert, deshalb kann Windows beim ersten Start warnen.
 
 Danach die Verbindung testen. Das schreibt keine Daten auf die Diskette (12 ist die Gerätenummer des Laufwerks):
 
@@ -114,6 +115,7 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | `-i`, `--info` | Inhalt eines Images oder Partitionen einer Diskette anzeigen |
 | `-c`, `--check` | Diskette mit Image vergleichen |
 | `-S`, `--speed-test` | Schnelllader testen, ohne den Disketteninhalt anzurühren |
+| `-C`, `--create` | leeres Image anlegen, siehe [unten](#leere-images-anlegen) |
 | `-t`, `--transfer=MODE` | `auto` (Standard, wie `serial2`), `serial2`/`s2` (Schnelllader), `original` (langsames Standardprotokoll) |
 | `-r`, `--retry-count=COUNT` | Anzahl der Versuche (Standard 3) |
 | `-b`, `--bam-only` | nur belegte Blöcke schreiben, siehe unten |
@@ -194,6 +196,79 @@ außer mit `--force`. Mit `--ask` fragt es vorher nach. Für andere Aufteilungen
 
 `0` Erfolg, `1` Unterschiede oder unlesbare Blöcke (oder bei `--ask` nicht bestätigt), `2` Fehler, `3` abgebrochen,
 `4` Laufwerk antwortet nicht mehr.
+
+## hdcopy: CMD HD (experimentell)
+
+`hdcopy` kopiert Partitionen einer **CMD HD** als Image auf den PC und zurück. Es benutzt denselben Schnelllader.
+
+> **Achtung:** Beim Schreiben wird der ganze Inhalt der gewählten Partition ersetzt. `hdcopy` fragt immer nach. Vorher
+> unbedingt mit `--all` eine Sicherung machen.
+
+| Aufgabe | Befehl |
+|---|---|
+| Partitionen anzeigen | `hdcopy -i 13` |
+| Alle Partitionen in einen Ordner sichern | `hdcopy -a 13 D:\HD-Backup` |
+| Eine Partition sichern | `hdcopy -p 8 13 spiele.dnp` |
+| Image in eine Partition schreiben und prüfen | `hdcopy -p 8 spiele.dnp 13` |
+| Partition mit Image vergleichen | `hdcopy -c -p 8 spiele.dnp 13` |
+| Leeres Image anlegen | `hdcopy -C 50 "SPIELE,01" spiele.dnp`, siehe [unten](#leere-images-anlegen) |
+| Schnelllader testen | `hdcopy -S 13` |
+
+`13` ist die Gerätenummer der HD. Beim Lesen steht sie vor dem Image, beim Schreiben dahinter.
+
+| Partition | Image |
+|---|---|
+| 1541 | `.d64` (174848 Bytes) |
+| 1571 | `.d71` (349696 Bytes) |
+| 1581, 1581 CP/M | `.d81` (819200 Bytes) |
+| Native | `.dnp`, genau so groß wie die Partition |
+
+**Eigene Native-Images:** `hdcopy -i` zeigt unter `Tracks` die Größe der Partition. Mit `--create` ein leeres Image in
+dieser Größe anlegen, zum Beispiel in DirMaster füllen und dann schreiben.
+
+**Sicherung:** `--all` überspringt vorhandene Dateien, eine abgebrochene Sicherung lässt sich also fortsetzen. Für eine
+neue Sicherung einen neuen Ordner nehmen. Nicht enthalten sind das HD-DOS und die Partitionstabelle. Zum
+Wiederherstellen auf einer neuen Platte braucht man deshalb die HD-Utilities von CMD.
+
+| Option | Bedeutung |
+|---|---|
+| `-i`, `--info` | Partitionen anzeigen |
+| `-a`, `--all` | alle Partitionen in einen Ordner sichern |
+| `-p`, `--partition=N` | diese Partition lesen, schreiben oder prüfen (1-254) |
+| `-c`, `--check` | Partition mit Image vergleichen, nichts schreiben |
+| `-C`, `--create` | leeres Image anlegen |
+| `-S`, `--speed-test` | Schnelllader testen, ohne die Platte anzurühren |
+| `-P`, `--park` / `-U`, `--unpark` | Köpfe parken / Platte wieder starten |
+| `-I`, `--ignore-errors` | beim Lesen unlesbare Blöcke durch leere ersetzen |
+| `-t`, `-r`, `-n`, `-q`, `-@`, `-L`, `-h`, `-V` | wie bei `fdcopy` |
+
+**Getestet** an einer echten CMD HD-200 mit HD-DOS V1.92: Komplettsicherung von 11 Partitionen (27,5 MB in 84 Minuten,
+keine Fehler), Lesen aller Typen, Schreiben von 1541, 1571, 1581 CP/M und Native. Schreiben in normale
+1581-Partitionen: @@DE@@.
+
+**Einschränkungen:**
+
+- In Partitionen vom Typ **1581 CP/M** wird der Bootblock (Spur 1, Sektor 0) nicht geschrieben. Auch der normale
+  Schreibbefehl des HD-DOS ändert ihn nicht.
+- **Parken:** Auf der getesteten HD lief die Platte danach gleich wieder an, auch mit dem Originalprogramm von CMD. Die
+  eingebaute Platte parkt laut Handbuch beim Ausschalten von selbst.
+- Partitionen anlegen oder löschen kann `hdcopy` nicht, dafür gibt es die HD-Tools von CMD.
+
+## Leere Images anlegen
+
+`fdcopy` und `hdcopy` können leere, fertig formatierte Images anlegen, die man zum Beispiel in DirMaster füllt. Die
+Endung bestimmt den Typ. Ein Laufwerk ist dafür nicht nötig.
+
+| Befehl | Ergebnis |
+|---|---|
+| `fdcopy -C "NAME,01" neu.d64` | 1541, 664 Blöcke frei |
+| `fdcopy -C "NAME,01" neu.d71` | 1571, 1328 Blöcke frei |
+| `fdcopy -C "NAME,01" neu.d81` | 1581, 3160 Blöcke frei |
+| `fdcopy -C "NAME,01" neu.d2m` | HD-Diskette, eine Native-Partition (ebenso `.d1m`, `.d4m`) |
+| `fdcopy -C 1581 "NAME,01" neu.d2m` | HD-Diskette, zwei 1581-Partitionen (`.d1m` eine, `.d4m` vier) |
+| `hdcopy -C 50 "NAME,01" neu.dnp` | Native-Partition mit 50 Spuren, Größe siehe `hdcopy -i` |
+
+Die ID nach dem Komma kann entfallen. Vorhandene Dateien werden nie überschrieben.
 
 ## Geschwindigkeit
 
@@ -286,9 +361,10 @@ python3 tests/run-tests.py
 |---|---|
 | `src/fdcopy.c` | das Programm |
 | `src/fdformat.c` | fdformat, benutzt die Laufwerksfunktionen aus `fdcopy.c` |
-| `src/turbo.s` | Schnelllader, 65C02-Code für das Laufwerk |
+| `src/hdcopy.c` | hdcopy, benutzt die Laufwerksfunktionen aus `fdcopy.c` |
+| `src/turbo.s` | Schnelllader, 65C02-Code für FD und HD |
 | `src/check.s` | schnelle Prüfung, 65C02-Code für das Laufwerk |
-| `src/turbo_inc.h` | übersetzter Laufwerkscode, erzeugt von `src/mkturbo.py` |
+| `src/turbo_inc.h`, `src/turbohd_inc.h` | übersetzter Laufwerkscode, erzeugt von `src/mkturbo.py` |
 | `tests/` | simuliertes Laufwerk und Tests |
 | `bin/` | fertige Windows-Programme |
 

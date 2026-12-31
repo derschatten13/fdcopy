@@ -229,6 +229,35 @@ def main():
         put(data)
         rc, out = run("-p", "5", os.path.join(tmp, "empty10.dnp"), "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD")
         report("hdcopy creates empty images", ok and rc == 0 and "Verify OK" in out)
+        ok = True
+        for prog in (None, hd):
+            for ext2, opt, total, free in (("d64", [], 174848, None), ("d71", [], 349696, None), ("d81", [], 819200, None),
+                                           ("d1m", [], 829440, 3072 - 35), ("d2m", [], 1658880, 6400 - 35), ("d4m", [], 3317760, 12800 - 35),
+                                           ("d1m", ["1581"], 829440, None), ("d2m", ["1581"], 1658880, None), ("d4m", ["1581"], 3317760, None)):
+                img3 = os.path.join(tmp, "blank." + ext2)
+                if os.path.exists(img3):
+                    os.remove(img3)
+                rc, out = run("-C", *opt, "GAMES,AB", img3, prog=prog)
+                e = open(img3, "rb").read() if rc == 0 else b""
+                ok = ok and rc == 0 and len(e) == total
+                if ext2 == "d64":
+                    ok = ok and sum(e[357 * 256 + 4 * t] for t in range(1, 36) if t != 18) == 664
+                if ext2 == "d71":
+                    ok = ok and sum(e[357 * 256 + 4 * t] for t in range(1, 36) if t != 18) + sum(e[357 * 256 + 221:357 * 256 + 256]) == 1328
+                if ext2 == "d81" or opt:
+                    ok = ok and sum(e[(1561 + k) * 256 + 16 + 6 * t] for k in (0, 1) for t in range(40) if (k, t) != (0, 39)) == 3160
+                if free:
+                    ok = ok and sum(bin(x).count("1") for x in e[2 * 256 + 32:2 * 256 + 32 + (free + 35) // 8]) == free
+                if ext2 in ("d81", "d1m", "d2m", "d4m"):    # fdcopy must accept and write it
+                    put(bytes(total))
+                    rc, out = run(img3, "8", answer="YES\n")
+                    good = rc == 0 and "Verify OK" in out
+                    if not good:
+                        print(ext2, opt, out[-400:])
+                    ok = ok and good
+        for args in (("X", "a.dnp"), ("0", "X", "a.dnp"), ("5", "X", "a.d64"), ("5", "X", "a.d2m"), ("X", "a.xyz"), ("X", "a"), ("X,ABC", "a.d64"), ("X:Y", "a.d64")):
+            ok = ok and run("-C", *args[:-1], os.path.join(tmp, "no" + args[-1]), prog=hd)[0] == 2 and not os.path.exists(os.path.join(tmp, "no" + args[-1]))
+        report("empty images of all types", ok)
         put(data)
         short = os.path.join(tmp, "short.d81")
         with open(short, "wb") as f:
