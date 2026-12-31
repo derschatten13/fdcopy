@@ -13,7 +13,7 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #include <ctype.h>
-#define HDVERSION "0.8"
+#define HDVERSION "0.9"
 #ifdef _WIN32
 #define SEP "\\"
 #else
@@ -28,15 +28,16 @@ static const char *hd_ext(int t)
 
 static void hd_show(const Part *p)
 {
-    int k;
-    printf("  %3d  %-7s  %6ld  %6ld KB  ", p->nr, hd_type(p->type), p->size * 2, p->size / 2);
+    int k; char tr[12] = "-";               /* tracks: the size --create needs */
+    if (p->type == 1) sprintf(tr, "%ld", p->size / 128);
+    printf("  %3d  %-7s  %6ld  %6s  %6ld KB  ", p->nr, hd_type(p->type), p->size * 2, tr, p->size / 2);
     for (k = 0; k < 16 && p->name[k] != 0xA0 && p->name[k]; k++) {
         int c = p->name[k] & 0x7F; putchar(c >= 32 && c < 127 ? c : '?'); }
     putchar('\n'); fflush(stdout);
 }
 static int hd_cpm;           /* partition type 1581 CP/M */
 static int hd_old;           /* partition that was current before */
-#define HEAD "   No  Type     Blocks       Size  Name\n"
+#define HEAD "   No  Type     Blocks  Tracks       Size  Name\n"
 
 static int hd_list(void)
 {
@@ -360,8 +361,8 @@ static void hd_usage(FILE *f)
 "\n"
 "  -i, --info                show the partitions of the hard drive\n"
 "  -S, --speed-test          test the fast loader without touching the disk\n"
-"  -C, --create=TRACKS       create an empty .dnp image; TRACKS = number of blocks of\n"
-"                            the partition divided by 256 (1-255)\n"
+"  -C, --create=TRACKS       create an empty .dnp image; TRACKS = size of the\n"
+"                            partition as shown by --info (1-255)\n"
 "  -P, --park                park the heads, e.g. before transport\n"
 "  -U, --unpark              start the hard drive again after --park\n"
 "  -c, --check               compare a partition with an image, do not write\n"
