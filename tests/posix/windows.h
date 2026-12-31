@@ -22,7 +22,7 @@ typedef void*HANDLE;typedef void*HMODULE;typedef void*FARPROC;typedef unsigned D
 #define GetLastError() 0
 #define GetProcAddress dlsym
 #define SetConsoleCtrlHandler(a,b) (void)(a)
-#define Sleep(m) usleep((m)*1000)
+#define Sleep(m) usleep((m)*100)      /* faster than real time */
 #define _stricmp strcasecmp
 static DWORD GetTickCount(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1000+t.tv_nsec/1000000;}
 

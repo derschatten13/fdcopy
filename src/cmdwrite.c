@@ -65,13 +65,20 @@ static int confirm(const char *what)
     return fgets(line, sizeof line, stdin) && !strcmp(strtok(line, "\r\n") ? line : "", "YES");
 }
 
+/* After CLOSE, SCRATCH, RENAME and MD the DOS updates BAM and directory. A real CMD HD got stuck when
+ * it was asked for the status at once, so leave it alone for a while. */
+static void settle(void) { Sleep(1500); }
+
 /* SCRATCH exactly one file; returns 0 if it was deleted */
 static int scratch(const char *pet)
 {
     char c[260] = "S"; int rc;
     dos_name(c + 1, pet);
+    step("sending a command to the drive", -90);
     if (send_data(15, c, (int)strlen(c)) < 0) die("%s", err);
+    settle();
     rc = ok_status(); if (rc == GARBLED) rc = drain();
+    step(NULL, 0);
     if (rc < 0) return -1;
     if (!strncmp(stat_text, "01", 2) && strstr(stat_text, ",01,")) return 0;
     return fail("Drive reports: %s (the file may be locked)", stat_text);
@@ -93,6 +100,7 @@ static int put_file(const Job *j, const char *pet)
     step("opening the file on the drive", -45);
     if (p_open(drv, dev, WCH, c, strlen(c))) die("Device %d does not respond", dev);
     step("waiting for the drive status after opening the file", -45);
+    Sleep(500);
     rc = open_status();
     step(NULL, 0);
     if (rc < 0) { p_close(drv, dev, WCH); return -1; }              /* nothing was created */
@@ -101,7 +109,7 @@ static int put_file(const Job *j, const char *pet)
         if (stop) { rc = fail("Aborted"); break; }
         step("sending data", -45);
         if (send_data(WCH, j->data + pos, (int)m) < 0) { rc = -1; break; }
-        if (pos / 254 % 8 == 0) { step("waiting for the drive status while writing", -45); rc = open_status(); }     /* e.g. DISK FULL */
+        if (pos / 254 % 64 == 0) { step("waiting for the drive status while writing", -45); Sleep(200); rc = open_status(); }     /* e.g. DISK FULL */
         step(NULL, 0);
         if (!no_progress && GetTickCount() - last > 300) {
             long k = pos + m; last = GetTickCount();
@@ -112,6 +120,8 @@ static int put_file(const Job *j, const char *pet)
     { char why[400]; strcpy(why, err);
       step("closing the file on the drive", -90);
       p_close(drv, dev, WCH); note("CLOSE", WCH, "", 0);
+      step("waiting for the drive status after closing the file", -90);
+      settle();
       if (!rc && (rc = ok_status()) == GARBLED) rc = drain();
       else if (rc < 0) { drain(); strcpy(err, why); }
       step(NULL, 0);
@@ -224,8 +234,11 @@ static int do_put(int nr, const char *dir, Job *j, int n, int replace)
         petscii(j[i].name, strlen(j[i].name), old);
         if (scratch(old)) { printf("  %-16s  The old file could not be deleted: %s\n    The new file is there as %s.\n", j[i].name, err, tmp[i]); rc = 1; continue; }
         c[0] = 'R'; dos_name(c + 1, old); strcat(c, "="); dos_name(c + strlen(c), tmp[i]);
+        step("renaming the file", -90);
         if (send_data(15, c, (int)strlen(c)) < 0) die("%s", err);
+        settle();
         { int r = ok_status(); if (r == GARBLED) r = drain();
+          step(NULL, 0);
           if (r < 0) { printf("  %-16s  Renaming failed: %s\n    The new file is there as %s.\n", j[i].name, err, tmp[i]); rc = 1; continue; } }
         printf("  %-16s  replaced\n", j[i].name);
     }
@@ -243,6 +256,8 @@ static int do_delete(int nr, char *arg)
         name_text(ent[i].name, nm);
         if (!match(rest, nm)) continue;
         if ((ent[i].type & 15) < 1 || (ent[i].type & 15) > 4) { printf("  %-16s  type %s, skipped\n", nm, type_name(ent[i].type)); rc = 1; continue; }
+        if (!(ent[i].type & 0x80)) {            /* SCRATCH could free blocks of other files */
+            printf("  %-16s  was not closed properly, skipped. Please validate the partition (command V%d).\n", nm, part.nr); rc = 1; continue; }
         if ((ent[i].type & 0x40) || !raw_name(&ent[i], raw)) { printf("  %-16s  is locked or has a special name, skipped\n", nm); rc = 1; continue; }
         if (!n) printf("These files in partition %d will be DELETED:\n", part.nr);
         printf("  %-16s  %s  %5d blocks\n", nm, type_name(ent[i].type), ent[i].blocks); sel[i] = 1; n++;
@@ -270,8 +285,11 @@ static int do_mkdir(int nr, char *arg)
     if (find_entry(pet)) die("%s already exists", rest);
     if (!*dos_dir) strcpy(dos_dir, "//");
     dos_name(c + 2, pet);
+    step("sending a command to the drive", -90);
     if (send_data(15, c, (int)strlen(c)) < 0) die("%s", err);
+    settle();
     rc = ok_status(); if (rc == GARBLED) rc = drain();
+    step(NULL, 0);
     if (rc < 0) die("%s", err);
     printf("Subdirectory %s created in partition %d.\n", rest, part.nr);
     return 0;
