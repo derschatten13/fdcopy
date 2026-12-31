@@ -159,16 +159,17 @@ A `.d81` (3200 blocks) was written in 3:18 (FD-4000), verified in 1:10 (both) an
 | `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
 | CMD DD disks (`.d1m`), one Native partition | formatted, read, written and verified (nearly empty disk) | not yet confirmed | yes |
 | `.d81` to 1581 partitions (`-P`) | yes (HD, both partitions) | not yet confirmed | yes |
-| Creating custom or mixed partition layouts | **expected to fail**, see below | not yet confirmed | yes |
+| Creating mixed partition layouts (1541, 1571, Native, 1581) | not yet confirmed with version 2.16 or later | yes (HD), written, verified and read, identical to the original image | yes |
 
 Reports are welcome.
 
 ### Known limitations
 
-- **Custom partition layouts:** layouts other than one full-size Native partition or only 1581 partitions are
-  created by writing the system area of the disk directly. Reading that area failed with error `$04` on a real
-  FD-4000, so please create such partitions with the CMD FD-TOOLS first. If they match, fdcopy writes them
-  without formatting.
+- **Custom layouts:** everything except one large Native partition or only 1581 partitions is created by writing the
+  partition table in the system area of the disk directly. The table is checked before and after writing. You may be
+  asked to remove and reinsert the disk, so that the drive reads the new table. This works on a real FD-2000; on an
+  FD-4000 it is not yet confirmed. As an alternative, create the partitions with the CMD FD-TOOLS first. If they
+  match, fdcopy writes them without formatting.
 - **System area:** partition contents are copied block by block, but the system area is not. When reading a disk, it
   is rebuilt from the partition list.
 - **Copy protection** is not supported, only the logical blocks of the partitions.
