@@ -48,7 +48,7 @@ static void st(const char*s){olen=sprintf((char*)out,"%s\r",s);}
 static unsigned char*e(int p){return cache+32*p;}
 static int g(const char*k){char*v=getenv(k);return v?atoi(v):0;}
 int cbm_driver_open_ex(void**h,char*a){FILE*f;strcpy(path,getenv("FAKE_IMG"));f=fopen(path,"rb");fseek(f,0,2);len=ftell(f);rewind(f);img=malloc(len);fread(img,1,len,f);fclose(f);
- sys=len==829440?0xC8000:len==1658880?0x190000:len==3317760?0x320000:0;fail=g("FAKE_FAIL");wp=g("FAKE_WP");trunc_=g("FAKE_SHORT");corrupt=g("FAKE_CORRUPT");st("73,CMD FD DOS V1.40 FD4000,00,00");sticky=g("FAKE_STICKY");nojob=g("FAKE_NOJOB");load();memcpy(mem+0xFEA0,"CMD FD",6);mem[0x2F01]=len==829440?2:3;mem[0x2F22]=1;mem[0x2F23]=len==3317760?20:10;*h=(void*)0x123456789ALL;return 0;}
+ sys=len==829440?0xC8000:len==1658880?0x190000:len==3317760?0x320000:0;fail=g("FAKE_FAIL");wp=g("FAKE_WP");trunc_=g("FAKE_SHORT");corrupt=g("FAKE_CORRUPT");st("73,CMD FD DOS V1.40 FD4000,00,00");sticky=g("FAKE_STICKY");nojob=g("FAKE_NOJOB");load();memcpy(mem+0xFEA0,getenv("FAKE_ID")?getenv("FAKE_ID"):"CMD FD",6);mem[0x2F01]=len==829440?2:3;mem[0x2F22]=1;mem[0x2F23]=len==3317760?20:10;*h=(void*)0x123456789ALL;return 0;}
 void cbm_driver_close(void*h){if(dv!=0x31){fprintf(stderr,"drive verify left off\n");abort();}FILE*f=fopen(path,"wb");fwrite(img,1,len,f);fclose(f);}
 int cbm_open(void*h,unsigned char d,unsigned char s,const char*nm,size_t l){if(d!=8)return 1;
  if(*nm=='#'&&s>=2&&s<15){int n_=l>1?atoi(nm+1):0;if(l==1)while(used[n_])n_++;if(used[n_]){st("70,NO CHANNEL,00,00");return 0;}used[n_]=1;cb[s]=n_;cpart[s]=cur;cp_[s]=0;st("00, OK,00,00");}else st("70,NO CHANNEL,00,00");return 0;}

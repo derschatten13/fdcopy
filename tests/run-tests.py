@@ -135,6 +135,11 @@ def main():
         run("-t", "hd8", "8", "TEST,01", prog=fmt)
         before = open(disk, "rb").read()
         rc, out = run("-P", "4", d81, "8")
+        ok = True
+        for prog, args in ((None, ("--format", d81, "8")), (None, (d81, "8")), (None, ("-i", "8")), (fmt, ("-f", "-t", "hdn", "8", "X,01"))):
+            r2, o2 = run(*args, FAKE_ID="CMD HD", **({"prog": prog} if prog else {}))
+            ok = ok and r2 == 2 and "not a CMD FD" in o2 and open(disk, "rb").read() == before
+        report("other CMD drives are rejected, nothing changed", ok)
         report("missing partition is reported", rc == 2 and "no partition 4" in out and open(disk, "rb").read() == before)
         rc, out = run("-P", "2", d81, "8")
         now = open(disk, "rb").read()

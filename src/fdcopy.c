@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.18"
+#define VERSION "2.19"
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -111,6 +111,21 @@ static void die(const char *f, ...)
 
 #define MUST(x) do { if ((x) < 0) die("%s", err); } while (0)
 
+/* Never continue with anything but a CMD FD: the format command would erase the current partition
+ * of a CMD HD or RAMLink. */
+static void mem_read(int adr, u8 *d, int n); static int drain(void);
+static void check_drive(void)
+{
+    u8 id[7] = { 0 }; int i;
+    MUST(drain());
+    mem_read(0xFEA0, id, 6);
+    MUST(drain());
+    if (!memcmp(id, "CMD FD", 6)) return;
+    for (i = 0; i < 6; i++) if (id[i] < 32 || id[i] > 126) id[i] = '.';
+    ntrace = 0;
+    die("Device %d is not a CMD FD-2000/FD-4000 (it reports \"%s\"). Nothing was changed.", dev, id);
+}
+
 static void drive_open(const char *dll)
 {
     char path[MAX_PATH], dir[MAX_PATH], *s; HMODULE m; DWORD n;
@@ -141,6 +156,7 @@ static void drive_open(const char *dll)
     if (p_open_ex(&drv, adapter) != 0)
         die("ZoomFloppy not found. Is it plugged in and the WinUSB driver installed?");
     drv_ok = 1;
+    check_drive();
 }
 
 /* ---- Drive: basic functions ---- */
