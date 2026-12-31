@@ -243,8 +243,8 @@ Wiederherstellen auf einer neuen Platte braucht man deshalb die HD-Utilities von
 | `-t`, `-r`, `-n`, `-q`, `-@`, `-L`, `-h`, `-V` | wie bei `fdcopy` |
 
 **Getestet** an einer echten CMD HD-200 mit HD-DOS V1.92: Komplettsicherung von 11 Partitionen (27,5 MB in 84 Minuten,
-keine Fehler), Lesen aller Typen, Schreiben von 1541, 1571, 1581 CP/M und Native. Schreiben in normale
-1581-Partitionen: @@DE@@.
+keine Fehler), Lesen und Schreiben aller Typen (1541, 1571, 1581, 1581 CP/M und Native). Die Nachbarpartitionen blieben dabei
+unverändert, und ein Spiel (Metal Dust) lädt einwandfrei aus einer so beschriebenen Native-Partition.
 
 **Einschränkungen:**
 

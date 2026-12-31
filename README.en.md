@@ -239,7 +239,8 @@ HD DOS and the partition table are not included. To restore a backup to a new dr
 | `-t`, `-r`, `-n`, `-q`, `-@`, `-L`, `-h`, `-V` | same as `fdcopy` |
 
 **Tested** on a real CMD HD-200 with HD DOS V1.92: complete backup of 11 partitions (27.5 MB in 84 minutes, no errors),
-reading all types, writing 1541, 1571, 1581 CP/M and Native. Writing to normal 1581 partitions: @@EN@@.
+reading and writing all types (1541, 1571, 1581, 1581 CP/M and Native). Neighboring partitions were not changed, and a
+game (Metal Dust) loads without problems from a Native partition written this way.
 
 **Limitations:**
 
