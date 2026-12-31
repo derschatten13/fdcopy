@@ -169,6 +169,12 @@ def main():
                 report("hdcopy reads all partition types, %s %s" % (mode, fault or ""), ok)
         rc, out = run("-n", "-i", "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy lists the partitions", rc == 0 and "4 partitions" in out)
+        rc1, out1 = run("--park", "8", prog=hd, FAKE_ID="CMD HD", FAKE_BUSY=3)
+        rc2, out2 = run("--unpark", "8", prog=hd, FAKE_ID="CMD HD")
+        rc3, out3 = run("--park", "8", prog=hd, FAKE_ID="CMD HD", FAKE_JOBERR=5)
+        rc4, out4 = run("--park", "8", prog=hd)
+        report("hdcopy parks and unparks", rc1 == 0 and "job FA" in out1 and "are parked" in out1 and rc2 == 0 and "job F8" in out2
+               and rc3 == 2 and "$05" in out3 and rc4 == 2 and "job" not in out4 and open(disk, "rb").read() == data)
         rc, out = run("-S", "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy speed test", rc == 0 and "terminated cleanly" in out)
         folder = os.path.join(tmp, "backup")

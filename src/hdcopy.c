@@ -12,7 +12,7 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #include <ctype.h>
-#define HDVERSION "0.2"
+#define HDVERSION "0.3"
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }
@@ -145,6 +145,27 @@ static int hd_all(const char *dir, int ignore)
     return rc;
 }
 
+/* Park or unpark the heads: job $FA (stop unit) or $F8 (start unit) in the first slot of the job
+ * queue, for the drive that is selected there (normally the built-in one). The drive may be deaf
+ * while it does this. No I command afterwards, because that would access the disk. */
+static int hd_park(int park)
+{
+    u8 w[7] = { 'M', '-', 'W', 0x20, 0, 1, 0 }, q[6] = { 'M', '-', 'R', 0x20, 0, 1 }, r[8]; DWORD t = GetTickCount();
+    w[6] = park ? 0xFA : 0xF8;
+    printf(park ? "Parking the heads ...\n" : "Starting the hard drive ...\n"); fflush(stdout);
+    MUST(send_data(15, w, 7));
+    for (r[0] = 0x80; r[0] & 0x80; ) {
+        if (GetTickCount() - t > 60000) die("The hard drive does not report the end of the operation");
+        Sleep(500);
+        if (send_data(15, q, 6) < 0 || receive(15, r, sizeof r) < 1) r[0] = 0x80;
+    }
+    if (r[0] > 1) die("The hard drive reports error $%02X", r[0]);
+    if (park) printf("The heads are parked. You can switch off the hard drive now.\n"
+                     "To use it again, switch it off and on or use --unpark.\n");
+    else printf("The hard drive is ready again.\n");
+    return 0;
+}
+
 static void hd_usage(FILE *f)
 {
     fputs(
@@ -152,6 +173,7 @@ static void hd_usage(FILE *f)
 "       hdcopy --partition=N DEVICE IMAGE\n"
 "       hdcopy --all DEVICE FOLDER\n"
 "       hdcopy --speed-test DEVICE\n"
+"       hdcopy --park|--unpark DEVICE\n"
 "Read partitions of a CMD HD into .d64/.d71/.d81/.dnp disk images\n"
 "\n"
 "hdcopy only reads. It never writes to the hard drive.\n"
@@ -165,6 +187,8 @@ static void hd_usage(FILE *f)
 "\n"
 "  -i, --info                show the partitions of the hard drive\n"
 "  -S, --speed-test          test the fast loader without touching the disk\n"
+"  -P, --park                park the heads, e.g. before transport\n"
+"  -U, --unpark              start the hard drive again after --park\n"
 "  -p, --partition=N         partition to read (1-254)\n"
 "  -a, --all                 save all partitions to a folder; images that already\n"
 "                            exist there are skipped\n"
@@ -190,18 +214,20 @@ int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
-        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'}, {"partition", 1, 0, 'p'},
+        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'},
+        {"park", 0, 0, 'P'}, {"unpark", 0, 0, 'U'}, {"partition", 1, 0, 'p'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"ignore-errors", 0, 0, 'I'},
         {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, all = 0, n, rc;
     if (argc < 2) { hd_usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qniSap:t:r:IL:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qniSPUap:t:r:IL:", lo, NULL)) != -1) switch (o) {
         case 'h': hd_usage(stdout); return 0;
         case 'V': printf("hdcopy %s\n", HDVERSION); return 0;
         case '@': adapter = optarg; break;
         case 'q': quiet = no_progress = 1; break;
         case 'n': no_progress = 1; break;
-        case 'i': case 'S': if (mode && mode != o) die("Only one of --info and --speed-test can be used"); mode = o; break;
+        case 'i': case 'S': case 'P': case 'U':
+            if (mode && mode != o) die("Only one of --info, --speed-test, --park and --unpark can be used"); mode = o; break;
         case 'a': all = 1; break;
         case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;
         case 't':
@@ -228,7 +254,7 @@ int main(int argc, char **argv)
     printf("hdcopy %s\n", HDVERSION); fflush(stdout);
     SetConsoleCtrlHandler(on_ctrl, TRUE);
     drive_open(dll);
-    rc = mode == 'S' ? do_speed() : mode == 'i' ? hd_list() : all ? hd_all(argv[optind + 1], ign) : hd_read(nr, argv[optind + 1], ign);
+    rc = mode == 'S' ? do_speed() : mode == 'P' || mode == 'U' ? hd_park(mode == 'P') : mode == 'i' ? hd_list() : all ? hd_all(argv[optind + 1], ign) : hd_read(nr, argv[optind + 1], ign);
     finish(rc);
     return rc;
 }

@@ -66,7 +66,7 @@ static long addr(int S,int t,int s){int chpart=cpart[S];static int sp[]={21,19,1
  return t<1||o+256>sz?-1:b+o;}
 int cbm_raw_write(void*h,const char*b,size_t l){int c,d,t,s,p;char z[64]={0};
  if(lis!=15){int S=lis;size_t i;if(!cpart[S])return -1;for(i=0;i<l;i++)buf[cp_[S]++&255]=b[i];return l;}
- if(!memcmp(b,"M-W",3)){int a=(unsigned char)b[3]|(unsigned char)b[4]<<8,k=(unsigned char)b[5],j;if((size_t)k+6!=l)abort();memcpy(mem+a,b+6,k);
+ if(!memcmp(b,"M-W",3)){int a=(unsigned char)b[3]|(unsigned char)b[4]<<8,k=(unsigned char)b[5],j;if((size_t)k+6!=l)abort();memcpy(mem+a,b+6,k);if(a==0x20&&k==1){if(mem[a]!=0xFA&&mem[a]!=0xF8)abort();fprintf(stderr,"job %02X\n",mem[a]);mem[a]=g("FAKE_JOBERR");busy=g("FAKE_BUSY");return l;}
   for(j=0;j<31;j++)if(mem[0x28+j]&0x80){int c=mem[0x28+j];long blk=(long)mem[0x2800+2*j]<<16|mem[0x2801+2*j]<<8|mem[0x2840+j],A=mem[0x2860+j]<<8|mem[0x2880+j],z=mem[0x28A0+j]*512;
    if(!used[j]||blk*512+z>len||z%1024||nojob)mem[0x28+j]=0x04;else{if(c==0xEC)memcpy(mem+A,img+blk*512,z);else if(c==0xEE)memcpy(img+blk*512,mem+A,z);else abort();mem[0x28+j]=0;}}
   return l;}
