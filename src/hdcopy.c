@@ -11,7 +11,8 @@
 #define HDCOPY
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define HDVERSION "0.1"
+#include <ctype.h>
+#define HDVERSION "0.2"
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }
@@ -52,7 +53,7 @@ static int hd_read(int nr, const char *path, int ignore)
 {
     Part p; u8 *d, chk[3][BLOCK]; long cnt, b, bad = 0, pos[3]; int i, m, r, e, t, s, t2, s2, old;
     const char *ext = strrchr(path, '.'), *want; double u1, d1; FILE *f;
-    if ((f = fopen(path, "rb"))) die("%s already exists; please choose another name", path);
+    if ((f = fopen(path, "rb"))) ntrace = 0, die("%s already exists; please choose another name", path);
     MUST(part_info(nr, &p)); MUST(drain());
     if (!p.type) ntrace = 0, die("There is no partition %d on this drive", nr);
     if (p.nr != nr) die("Drive returned partition %d instead of %d", p.nr, nr);
@@ -112,11 +113,44 @@ static int hd_read(int nr, const char *path, int ignore)
     return bad ? 1 : 0;
 }
 
+/* Save all partitions to a folder; existing images are skipped, so an aborted backup can go on */
+static int hd_all(const char *dir, int ignore)
+{
+    static Part p[255]; int n = 0, i, k, m, rc = 0, done = 0, skipped = 0; long sum = 0; DWORD t = GetTickCount(), sec;
+    char path[MAX_PATH], name[17]; const char *ext; FILE *f; size_t l = strlen(dir);
+    if (l > MAX_PATH - 40) die("The folder name is too long");
+    CreateDirectoryA(dir, NULL);
+    for (i = 1; i < 255 && !stop; i++) {
+        if (!no_progress) { printf("\r  checking partition %d ... ", i); fflush(stdout); }
+        MUST(part_info(i, &p[n]));
+        if (p[n].type) { if (p[n].nr != i) die("Drive returned partition %d instead of %d", p[n].nr, i); n++; }
+    }
+    if (!no_progress) printf("\r%40s\r", "");
+    MUST(drain());
+    for (i = 0; i < n && !stop; i++) {
+        if (!(ext = hd_ext(p[i].type))) { printf("Partition %d (%s) cannot be read, skipped.\n", p[i].nr, hd_type(p[i].type)); continue; }
+        for (k = m = 0; k < 16 && p[i].name[k] != 0xA0 && p[i].name[k]; k++) {
+            int c = p[i].name[k] & 0x7F; name[m++] = isalnum(c) || c == ' ' || c == '-' ? (char)c : '_'; }
+        while (m && name[m - 1] == ' ') m--;
+        name[m] = 0;
+        snprintf(path, sizeof path, "%s%s%03d %s.%s", dir, l && strchr("/\\", dir[l - 1]) ? "" : "/", p[i].nr, name, ext);
+        if ((f = fopen(path, "rb"))) { fclose(f); printf("%s already exists, skipped.\n", path); skipped++; continue; }
+        printf("\nPartition %d of this drive (%d of %d):\n", p[i].nr, i + 1, n);
+        rc |= hd_read(p[i].nr, path, ignore); done++; sum += p[i].size;
+    }
+    sec = (GetTickCount() - t) / 1000;
+    printf("\n%d partitions saved (%.1f MB) in %lu:%02lu, %d skipped.\n", done, sum / 2048.0,
+           (unsigned long)sec / 60, (unsigned long)sec % 60, skipped);
+    if (stop) { printf("Aborted.\n"); return 3; }
+    return rc;
+}
+
 static void hd_usage(FILE *f)
 {
     fputs(
 "Usage: hdcopy --info DEVICE\n"
 "       hdcopy --partition=N DEVICE IMAGE\n"
+"       hdcopy --all DEVICE FOLDER\n"
 "       hdcopy --speed-test DEVICE\n"
 "Read partitions of a CMD HD into .d64/.d71/.d81/.dnp disk images\n"
 "\n"
@@ -132,6 +166,8 @@ static void hd_usage(FILE *f)
 "  -i, --info                show the partitions of the hard drive\n"
 "  -S, --speed-test          test the fast loader without touching the disk\n"
 "  -p, --partition=N         partition to read (1-254)\n"
+"  -a, --all                 save all partitions to a folder; images that already\n"
+"                            exist there are skipped\n"
 "  -t, --transfer=TRANSFER   set transfermode; valid modes:\n"
 "                              auto (default, same as serial2)\n"
 "                              original       (slowest)\n"
@@ -146,25 +182,27 @@ static void hd_usage(FILE *f)
 "\n"
 "Examples:\n"
 "  hdcopy -i 13              show all partitions of the hard drive in device 13\n"
-"  hdcopy -p 5 13 games.dnp  save partition 5 as an image\n", f);
+"  hdcopy -p 5 13 games.dnp  save partition 5 as an image\n"
+"  hdcopy -a 13 backup       save all partitions to the folder backup\n", f);
 }
 
 int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
-        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"partition", 1, 0, 'p'},
+        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'}, {"partition", 1, 0, 'p'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"ignore-errors", 0, 0, 'I'},
         {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
-    const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, n, rc;
+    const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, all = 0, n, rc;
     if (argc < 2) { hd_usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qniSp:t:r:IL:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qniSap:t:r:IL:", lo, NULL)) != -1) switch (o) {
         case 'h': hd_usage(stdout); return 0;
         case 'V': printf("hdcopy %s\n", HDVERSION); return 0;
         case '@': adapter = optarg; break;
         case 'q': quiet = no_progress = 1; break;
         case 'n': no_progress = 1; break;
         case 'i': case 'S': if (mode && mode != o) die("Only one of --info and --speed-test can be used"); mode = o; break;
+        case 'a': all = 1; break;
         case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;
         case 't':
             l = strlen(optarg);
@@ -182,14 +220,15 @@ int main(int argc, char **argv)
     if (n != (mode ? 1 : 2)) { fprintf(stderr, "hdcopy: wrong number of arguments\nTry `hdcopy --help' for more information.\n"); return 2; }
     if (!mode && is_device(argv[optind + 1])) die("hdcopy only reads: the device comes first, then the image file");
     if (!is_device(argv[optind])) die("hdcopy only reads: the device comes first, then the image file");
-    if (mode && nr) die("--partition is for reading only");
-    if (!mode && !nr) die("Please select a partition with --partition=N; `hdcopy --info %s' shows them", argv[optind]);
+    if (mode && (nr || all)) die("--partition and --all are for reading only");
+    if (all && nr) die("Only one of --partition and --all can be used");
+    if (!mode && !nr && !all) die("Please select a partition with --partition=N or use --all; `hdcopy --info %s' shows them", argv[optind]);
     dev = (u8)number(argv[optind], 4, 30, "Device number");
     if (quiet && !freopen("NUL", "w", stdout)) return 2;
     printf("hdcopy %s\n", HDVERSION); fflush(stdout);
     SetConsoleCtrlHandler(on_ctrl, TRUE);
     drive_open(dll);
-    rc = mode == 'S' ? do_speed() : mode == 'i' ? hd_list() : hd_read(nr, argv[optind + 1], ign);
+    rc = mode == 'S' ? do_speed() : mode == 'i' ? hd_list() : all ? hd_all(argv[optind + 1], ign) : hd_read(nr, argv[optind + 1], ign);
     finish(rc);
     return rc;
 }

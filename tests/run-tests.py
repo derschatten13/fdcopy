@@ -171,6 +171,15 @@ def main():
         report("hdcopy lists the partitions", rc == 0 and "4 partitions" in out)
         rc, out = run("-S", "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy speed test", rc == 0 and "terminated cleanly" in out)
+        folder = os.path.join(tmp, "backup")
+        os.mkdir(folder)
+        rc1, out1 = run("-a", "8", folder, prog=hd, FAKE_ID="CMD HD")
+        files = sorted(os.listdir(folder))
+        ok = rc1 == 0 and "4 partitions saved" in out1 and [f[:3] + f[-4:] for f in files] == ["001.d64", "002.d71", "005.dnp", "006.d81"]
+        for f, (nr, typ, start, length) in zip(files, parts):
+            ok = ok and open(os.path.join(folder, f), "rb").read() == data[start * 512:start * 512 + size.get(typ, length * 2) * 256]
+        rc2, out2 = run("-a", "8", folder, prog=hd, FAKE_ID="CMD HD")
+        report("hdcopy saves all partitions and skips existing images", ok and rc2 == 0 and "4 skipped" in out2)
         bad = os.path.join(tmp, "must-not-exist.d81")
         ok = True
         for args, env in ((("-p", "6", "8", bad), {}), (("-p", "99", "8", bad), {"FAKE_ID": "CMD HD"}), (("-p", "1", "8", bad), {"FAKE_ID": "CMD HD"}),
