@@ -1,6 +1,13 @@
 """Cycle-level simulation of the fast loader: 65C02 drive CPU, IEC bus and ZoomFloppy (needs py65)."""
 import os,random,re,sys
+HD='hd' in sys.argv; BASE=0x60 if HD else 0; ATNI=2 if HD else 1; JOB=0x20 if HD else 0x28
+PORT,IFR,IER=(0x8000,0x800D,0x800E) if HD else (0x4001,0x400D,0x400E)
 def subprocess_code(b):
+    if HD:
+        inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbohd_inc.h')).read()
+        code=[int(x) for x in re.search(r'hd_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(',')]
+        for i in re.search(r'hd_base\[\] = \{([^}]*)\}',inc).group(1).split(','): code[int(i)]|=BASE
+        return bytes(code)
     inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbo_inc.h')).read()
     return bytes(int(x) for x in re.search(r'turbo_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(','))
 from py65.devices.mpu65c02 import MPU
@@ -14,14 +21,17 @@ class Bus: atn=0;clk=0;dat=0;port=0;ier=0xC3
 bus=Bus()
 def data(): return bus.dat or (bus.port&2) or (bus.atn and bus.port&0x10)
 def clk(): return bus.clk or (bus.port&8)
-mem.subscribe_to_read([0x4001],lambda a:(0x80 if bus.atn else 0)|(bus.port&0x1a)|(4 if clk() else 0)|(1 if data() else 0))
-def wp(a,v): bus.port=v
-mem.subscribe_to_write([0x4001],wp)
-mem.subscribe_to_read([0x400E],lambda a:bus.ier|0x80)
+mem.subscribe_to_read([PORT],lambda a:(0x80 if bus.atn else 0)|(bus.port&0x7a)|(4 if clk() else 0)|(1 if data() else 0))
+badbase=[]
+def wp(a,v):
+    bus.port=v
+    if v&0x60!=BASE: badbase.append(v)
+mem.subscribe_to_write([PORT],wp)
+mem.subscribe_to_read([IER],lambda a:bus.ier|0x80)
 def wi(a,v):
     if v&0x80: bus.ier|=v&0x7f
     else: bus.ier&=~v&0xff
-mem.subscribe_to_write([0x400E],wi)
+mem.subscribe_to_write([IER],wi)
 disk={}; flushed=[0]; joblog=[]
 # host side as in xum1541 s2.c; every yield is a delay in microseconds
 def rb():
@@ -62,6 +72,10 @@ def host():
     t2=now[0]; res.append(('echo',st,bytes(e)==d,'%.0f/%.0f Byte/s'%(1024/(t1-t0)*1e6,1024/(t2-t1)*1e6)))
     for n,(t,s) in ((4,(1,0)),(1,(50,255)),(3,(7,13))):
         d=random.randbytes(n*256); st=yield from packet(1,t,s,d)
+        if HD:
+            res.append(('refused',st==0xFF and not disk.get((t,s))))
+            for i in range(n): disk[t,s+i]=d[i*256:i*256+256]
+            continue
         res.append(('write',n,st,all(disk.get((t,s+i))==d[i*256:i*256+256] for i in range(n))))
     for n,(t_,s_) in ((4,(1,0)),(1,(50,255)),(3,(7,13))):
         yield 100
@@ -79,6 +93,7 @@ def host():
     yield 100
     for c in (0,7,15,0): yield from wb(c)
     st=yield from rb(); res.append(('quit',st,flushed[0])); yield 100; bus.atn=0; bus.dat=0; yield 100; bus.clk=1
+for i in range(0xF0,0x100): mem[i]=i^0x5A
 now=[0.0]; h=host(); hw=0; before={i:mem[i] for i in list(range(0,0x4000)) }
 m.pc=0x3800; m.sp=0xFD; mem[0x1FE]=0xFF; mem[0x1FF]=0x4F; m.p|=4; done=False; lastj=0
 while m.pc!=0x5000:
@@ -89,23 +104,23 @@ while m.pc!=0x5000:
     if not m.p&4 and now[0]-lastj>10000:
         lastj=now[0]
         for j in range(31):
-            v=mem[0x28+j]
+            v=mem[JOB+j]
             if v&0x80:
                 t,s=mem[0x2800+2*j],mem[0x2801+2*j]; joblog.append((j,v,t,s))
-                if v==0xA2: flushed[0]+=1; mem[0x28+j]=0
+                if v==0xA2: flushed[0]+=1; mem[JOB+j]=0
                 elif v==0x80:
                     if (t,s) in disk:
                         for k in range(256): mem[0x300+j*256+k]=disk[t,s][k]
-                        mem[0x28+j]=0
-                    else: mem[0x28+j]=4
+                        mem[JOB+j]=0
+                    else: mem[JOB+j]=4
                 elif v==0x90: 
-                    if t>50: mem[0x28+j]=0x0A
-                    else: disk[t,s]=bytes(mem[0x300+j*256+k] for k in range(256)); mem[0x28+j]=0
+                    if t>50: mem[JOB+j]=0x0A
+                    else: disk[t,s]=bytes(mem[0x300+j*256+k] for k in range(256)); mem[JOB+j]=0
                 else: raise SystemExit('Job?')
-    if now[0]>5e6: print('HANGS pc=%04x'%m.pc,res,'P',hex(m.p),'jobs',[hex(mem[0x28+j]) for j in range(31)],'hdr',[mem[0x3b00+i] for i in range(4)],joblog[-6:],'bus',bus.atn,clk(),data(),'x',m.x); sys.exit(1)
+    if now[0]>5e6: print('HANGS pc=%04x'%m.pc,res,'P',hex(m.p),'jobs',[hex(mem[JOB+j]) for j in range(31)],'hdr',[mem[0x3b00+i] for i in range(4)],joblog[-6:],'bus',bus.atn,clk(),data(),'x',m.x); sys.exit(1)
 for r in res: print(' ',r)
 print('  end: port',bus.port,'IER',hex(bus.ier),'I flag',bool(m.p&4))
-ok=lambda i:0xF8<=i<=0xFE or 0x100<=i<0x200 or 0x300+B*256<=i<0x700+B*256 or 0x3B00<=i<0x3B06 or 0x28+B<=i<0x2C+B or 0x2800+2*B<=i<0x2808+2*B
+ok=lambda i:(0xF8<=i<=0xFE and not HD) or 0x100<=i<0x200 or 0x300+B*256<=i<0x700+B*256 or 0x3B00<=i<(0x3B10 if HD else 0x3B06) or JOB+B<=i<JOB+4+B or 0x2800+2*B<=i<0x2808+2*B
 print('  foreign memory:',[hex(i) for i in before if before[i]!=mem[i] and not ok(i)])
 foreign=[i for i in before if before[i]!=mem[i] and not ok(i)]
-sys.exit(1 if foreign or bus.port!=0x10 or m.p&4 or any(r[0] in('echo','write') and r[-1 if r[0]=='write' else 2] is not True for r in res) else 0)
+sys.exit(1 if foreign or bus.port!=0x10|BASE or badbase or m.p&4 or any(r[0]=='refused' and not r[1] or r[0]=='read' and not(r[3] and r[4]) for r in res) or any(r[0] in('echo','write') and r[-1 if r[0]=='write' else 2] is not True for r in res) else 0)

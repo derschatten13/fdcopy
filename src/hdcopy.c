@@ -1,0 +1,195 @@
+/*
+ * hdcopy - read partitions of a CMD HD into disk images, using OpenCBM and a ZoomFloppy.
+ * It cannot write to the hard drive: neither this program nor its drive code uses a write command.
+ *
+ * It shares the drive functions of fdcopy.c.
+ *
+ * This program is free software; you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software Foundation;
+ * either version 2 of the License, or (at your option) any later version.
+ */
+#define HDCOPY
+#define FDFORMAT            /* leave out main() of fdcopy.c */
+#include "fdcopy.c"
+#define HDVERSION "0.1"
+
+static const char *hd_type(int t)
+{ return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }
+
+static const char *hd_ext(int t)
+{ return t == 1 ? "dnp" : t == 2 ? "d64" : t == 3 ? "d71" : t == 4 || t == 5 ? "d81" : NULL; }
+
+static void hd_show(const Part *p)
+{
+    int k;
+    printf("  %3d  %-7s  %6ld  %6ld KB  ", p->nr, hd_type(p->type), p->size * 2, p->size / 2);
+    for (k = 0; k < 16 && p->name[k] != 0xA0 && p->name[k]; k++) {
+        int c = p->name[k] & 0x7F; putchar(c >= 32 && c < 127 ? c : '?'); }
+    putchar('\n'); fflush(stdout);
+}
+#define HEAD "   No  Type     Blocks       Size  Name\n"
+
+static int hd_list(void)
+{
+    Part p; int i, n = 0; long sum = 0;
+    printf(HEAD); fflush(stdout);
+    for (i = 1; i < 255 && !stop; i++) {
+        if (!no_progress) { printf("\r  checking partition %d ... ", i); fflush(stdout); }
+        MUST(part_info(i, &p));
+        if (!p.type) continue;
+        if (!no_progress) printf("\r%40s\r", "");
+        if (p.nr != i) die("Drive returned partition %d instead of %d", p.nr, i);
+        hd_show(&p); n++; sum += p.size;
+    }
+    if (!no_progress) printf("\r%40s\r", "");
+    MUST(drain());
+    if (stop) { printf("Aborted.\n"); return 3; }
+    printf("%d partitions, %.1f MB\n", n, sum / 2048.0);
+    return 0;
+}
+
+static int hd_read(int nr, const char *path, int ignore)
+{
+    Part p; u8 *d, chk[3][BLOCK]; long cnt, b, bad = 0, pos[3]; int i, m, r, e, t, s, t2, s2, old;
+    const char *ext = strrchr(path, '.'), *want; double u1, d1; FILE *f;
+    if ((f = fopen(path, "rb"))) die("%s already exists; please choose another name", path);
+    MUST(part_info(nr, &p)); MUST(drain());
+    if (!p.type) ntrace = 0, die("There is no partition %d on this drive", nr);
+    if (p.nr != nr) die("Drive returned partition %d instead of %d", p.nr, nr);
+    printf(HEAD); hd_show(&p);
+    if (!(want = hd_ext(p.type))) ntrace = 0, die("Partitions of this type cannot be read");
+    if (!ext || _stricmp(ext + 1, want)) ntrace = 0, die("This partition yields a .%s image, please adjust the file extension", want);
+    if (p.type == 5) p.type = 4;
+    cnt = nblocks(&p);
+    if (cnt > p.size * 2 || p.size > 32640 || (p.type == 1 && p.size % 128)) die("Partition %d has an unexpected size", nr);
+    if (!(d = calloc(cnt, BLOCK))) die("Out of memory");
+    old = current_part();
+    select_part(nr);
+    if (turbo) {
+        /* read three blocks in the normal way first, to compare them with the fast loader */
+        pos[0] = 0; pos[1] = cnt / 2; pos[2] = cnt - 1;
+        for (i = 0; i < 3; i++) { block_ts(&p, pos[i], &t, &s); if (block_io(0, t, s, chk[i]) < 0) { if (!ignore) die("%s", err); pos[i] = -1; } }
+        turbo_start(); turbo_echo(4, &u1, &d1);
+        for (i = 0; i < 3; i++) if (pos[i] >= 0) {
+            u8 x[BLOCK]; block_ts(&p, pos[i], &t, &s);
+            for (r = 0, e = 1; r < RETRIES && e; r++) e = turbo_read(t, s, x, 1);
+            if (e || memcmp(x, chk[i], BLOCK)) { turbo_end(t, s);
+                if (e) die("Fast loader: track %d, sector %d: drive error $%02X", t, s, e);
+                die("The fast loader does not read the same data as the drive (track %d, sector %d).\n"
+                    "Nothing was saved. Please use --transfer=original.", t, s); }
+        }
+        printf("Pre-check OK.\n"); fflush(stdout);
+    }
+    progress("reading", nr, 0, cnt);
+    for (b = 0; b < cnt; b += m) {
+        u8 *o = d + b * BLOCK;
+        block_ts(&p, b, &t, &s); m = 1;
+        if (stop) { if (turbo) turbo_end(t, s); restore(old); die("Aborted, no image saved."); }
+        if (turbo) {
+            for (; m < 4 && b + m < cnt; m++) { block_ts(&p, b + m, &t2, &s2); if (t2 != t) break; }
+            for (r = 0, e = 1; r < RETRIES && e; r++) e = turbo_read(t, s, o, m);
+            for (i = 0; e && i < m; i++) {                      /* find the bad block */
+                int e1 = 1;
+                for (r = 0; r < RETRIES && e1; r++) e1 = turbo_read(t, s + i, o + i * BLOCK, 1);
+                if (!e1) continue;
+                if (!ignore) { turbo_end(t, s); restore(old); die("Reading track %d, sector %d: drive error $%02X", t, s + i, e1); }
+                printf("\n  Reading track %d, sector %d: drive error $%02X\n", t, s + i, e1);
+                memset(o + i * BLOCK, 0, BLOCK); bad++;
+            }
+        } else if (block_io(0, t, s, o) < 0) {
+            if (!ignore) { char why[400]; strcpy(why, err); restore(old); die("%s", why); }
+            printf("\n  %s\n", err); memset(o, 0, BLOCK); bad++;
+        }
+        progress("reading", nr, b + m, cnt);
+    }
+    if (turbo) turbo_end(t, s);
+    f = fopen(path, "wb");
+    if (!f || fwrite(d, BLOCK, cnt, f) != (size_t)cnt || fclose(f)) die("Cannot write %s", path);
+    printf("Saved: %s\n", path);
+    if (bad) printf("WARNING: %ld blocks were unreadable and are empty in the image.\n", bad);
+    fflush(stdout);
+    restore(old);
+    return bad ? 1 : 0;
+}
+
+static void hd_usage(FILE *f)
+{
+    fputs(
+"Usage: hdcopy --info DEVICE\n"
+"       hdcopy --partition=N DEVICE IMAGE\n"
+"       hdcopy --speed-test DEVICE\n"
+"Read partitions of a CMD HD into .d64/.d71/.d81/.dnp disk images\n"
+"\n"
+"hdcopy only reads. It never writes to the hard drive.\n"
+"\n"
+"Options:\n"
+"  -h, --help                display this help and exit\n"
+"  -V, --version             display version information and exit\n"
+"  -@, --adapter=plugin:bus  tell OpenCBM which backend plugin and bus to use\n"
+"  -q, --quiet               quiet output, errors only\n"
+"  -n, --no-progress         do not display progress information\n"
+"\n"
+"  -i, --info                show the partitions of the hard drive\n"
+"  -S, --speed-test          test the fast loader without touching the disk\n"
+"  -p, --partition=N         partition to read (1-254)\n"
+"  -t, --transfer=TRANSFER   set transfermode; valid modes:\n"
+"                              auto (default, same as serial2)\n"
+"                              original       (slowest)\n"
+"                              serial2 or s2  (fast loader)\n"
+"                            `serial2' won't work if more than one device is\n"
+"                            connected to the IEC bus\n"
+"  -r, --retry-count=COUNT   set retry count (default 3)\n"
+"  -I, --ignore-errors       replace unreadable blocks by empty ones\n"
+"  -L, --library=PATH        use this opencbm.dll\n"
+"\n"
+"Images: .d64 (1541), .d71 (1571), .d81 (1581), .dnp (Native)\n"
+"\n"
+"Examples:\n"
+"  hdcopy -i 13              show all partitions of the hard drive in device 13\n"
+"  hdcopy -p 5 13 games.dnp  save partition 5 as an image\n", f);
+}
+
+int main(int argc, char **argv)
+{
+    static const struct option lo[] = {
+        {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
+        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"partition", 1, 0, 'p'},
+        {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"ignore-errors", 0, 0, 'I'},
+        {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
+    const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, n, rc;
+    if (argc < 2) { hd_usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
+    while ((o = getopt_long(argc, argv, "hV@:qniSp:t:r:IL:", lo, NULL)) != -1) switch (o) {
+        case 'h': hd_usage(stdout); return 0;
+        case 'V': printf("hdcopy %s\n", HDVERSION); return 0;
+        case '@': adapter = optarg; break;
+        case 'q': quiet = no_progress = 1; break;
+        case 'n': no_progress = 1; break;
+        case 'i': case 'S': if (mode && mode != o) die("Only one of --info and --speed-test can be used"); mode = o; break;
+        case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;
+        case 't':
+            l = strlen(optarg);
+            if (!l) die("--transfer: mode is missing");
+            if (!strncmp(optarg, "auto", l) || !strncmp(optarg, "serial2", l) || !strcmp(optarg, "s2")) turbo = 1;
+            else if (!strncmp(optarg, "original", l)) turbo = 0;
+            else die("Unknown transfer mode: %s (valid: auto, original, serial2)", optarg);
+            break;
+        case 'r': retries = (int)number(optarg, 1, 99, "--retry-count"); break;
+        case 'I': ign = 1; break;
+        case 'L': dll = optarg; break;
+        default: fprintf(stderr, "Try `hdcopy --help' for more information.\n"); return 2;
+    }
+    n = argc - optind;
+    if (n != (mode ? 1 : 2)) { fprintf(stderr, "hdcopy: wrong number of arguments\nTry `hdcopy --help' for more information.\n"); return 2; }
+    if (!mode && is_device(argv[optind + 1])) die("hdcopy only reads: the device comes first, then the image file");
+    if (!is_device(argv[optind])) die("hdcopy only reads: the device comes first, then the image file");
+    if (mode && nr) die("--partition is for reading only");
+    if (!mode && !nr) die("Please select a partition with --partition=N; `hdcopy --info %s' shows them", argv[optind]);
+    dev = (u8)number(argv[optind], 4, 30, "Device number");
+    if (quiet && !freopen("NUL", "w", stdout)) return 2;
+    printf("hdcopy %s\n", HDVERSION); fflush(stdout);
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    drive_open(dll);
+    rc = mode == 'S' ? do_speed() : mode == 'i' ? hd_list() : hd_read(nr, argv[optind + 1], ign);
+    finish(rc);
+    return rc;
+}

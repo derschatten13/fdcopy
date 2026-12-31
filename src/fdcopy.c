@@ -18,6 +18,13 @@
 #include <string.h>
 
 #define VERSION "2.19"
+#ifdef HDCOPY
+#define DRIVE_ID "CMD HD"
+#define DRIVE_NAME "CMD HD"
+#else
+#define DRIVE_ID "CMD FD"
+#define DRIVE_NAME "CMD FD-2000/FD-4000"
+#endif
 #define BLOCK   256
 #define CHANNEL 2          /* secondary address of the direct access channel */
 static int retries = 3, no_progress; static char *adapter;
@@ -50,6 +57,9 @@ static void (__cdecl *p_iec_rel)(HANDLE, int);
 static int  (__cdecl *p_s2r)(HANDLE, u8 *, unsigned);
 static int  (__cdecl *p_s2w)(HANDLE, const u8 *, unsigned);
 #include "turbo_inc.h"
+#ifdef HDCOPY
+#include "turbohd_inc.h"
+#endif
 
 static int turbo = 1;        /* fast loader, disabled by --transfer=original */
 static HANDLE drv; static int drv_ok, chan_open; static u8 dev;
@@ -120,10 +130,10 @@ static void check_drive(void)
     MUST(drain());
     mem_read(0xFEA0, id, 6);
     MUST(drain());
-    if (!memcmp(id, "CMD FD", 6)) return;
+    if (!memcmp(id, DRIVE_ID, 6)) return;
     for (i = 0; i < 6; i++) if (id[i] < 32 || id[i] > 126) id[i] = '.';
     ntrace = 0;
-    die("Device %d is not a CMD FD-2000/FD-4000 (it reports \"%s\"). Nothing was changed.", dev, id);
+    die("Device %d is not a " DRIVE_NAME " (it reports \"%s\"). Nothing was changed.", dev, id);
 }
 
 static void drive_open(const char *dll)
@@ -250,11 +260,18 @@ static int part_info(int nr, Part *p)
     /* Request more than will arrive, so that the drive ends the reply itself (EOI);
        otherwise a leftover byte may corrupt the next status message. */
     u8 q[5] = { 'G', '-', 'P', 0, 13 }, r[64]; int n = 0, i;
+    int len = 5;
     q[3] = (u8)nr;
+#ifdef HDCOPY
+    if (nr == 255) { q[3] = 13; len = 4; }      /* no number = current partition */
+#endif
     for (i = 0; i < 4; i++) {
         if (i && drain() < 0) return -1;
-        if (send_data(15, q, 5) < 0) return -1;
+        if (send_data(15, q, len) < 0) return -1;
         n = receive(15, r, sizeof r);
+#ifdef HDCOPY
+        if (n >= 30 && !r[0] && nr != 255) { memset(p, 0, sizeof *p); return 0; }     /* unused number */
+#endif
         if (n >= 30 && (r[0] <= 7 || r[0] == 255) && (nr == 255 || r[2] == nr)) break;
     }
     if (i == 4) return fail("No valid reply to G-P (not a CMD drive?)");
@@ -276,7 +293,11 @@ static void select_part(int nr)
         MUST(command("CP%d", nr));
         if (current_part() != nr) die("Cannot select partition %d", nr);
     }
+#ifdef HDCOPY
+    if (command("I") < 0) die("%s\nPartition %d is damaged or not formatted.", err, nr);
+#else
     if (command("I") < 0) die("%s\nThe disk is damaged or incompletely formatted. Try --format, or use another disk.", err);
+#endif
               /* read the disk again; 1581: return to the root directory */
     chan_open = 1;
     if (p_open(drv, dev, CHANNEL, "#", 1) != 0) die("Cannot open direct access channel");
@@ -854,10 +875,21 @@ static void turbo_start(void)
     if (!p_s2r || !p_s2w || !p_iec_get || !p_iec_set || !p_iec_rel)
         die("This OpenCBM does not support serial2; please use --transfer=original");
     mem_read(0xFEA0, id, 6);
-    if (memcmp(id, "CMD FD", 6)) die("serial2 needs a CMD FD drive");
+    if (memcmp(id, DRIVE_ID, 6)) die("serial2 needs a " DRIVE_NAME " drive");
     close_channel(); table_open();
+#ifdef HDCOPY
+#define T(b) if (tbuf == b) { c = hd_##b; len = sizeof hd_##b; }
+#else
 #define T(b) if (tbuf == b) { c = turbo_##b; len = sizeof turbo_##b; }
+#endif
     T(20) else T(16) else T(12) else T(8) else die("Fast loader: unexpected buffer %d", tbuf);
+#ifdef HDCOPY
+    {   /* keep the state of the other two output bits of the serial port */
+        static u8 code[0x300]; u8 port; unsigned i;
+        mem_read(0x8000, &port, 1); memcpy(code, c, len); c = code;
+        for (i = 0; i < sizeof hd_base / sizeof *hd_base; i++) code[hd_base[i]] |= port & 0x60;
+    }
+#endif
     upload(0x3800, c, len);
     mem_read(0x2800 + 2 * tbuf, turbo_hdr, 8);
     if (!dog) { dog = 1; CreateThread(NULL, 0, watchdog, NULL, 0, NULL); }

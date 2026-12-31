@@ -1,4 +1,6 @@
 ; Fast loader for CMD FD-2000/4000, "serial 2" protocol of OpenCBM/xum1541.
+; With HD defined: read-only variant for the CMD HD. It contains no code to write to the disk.
+; BASE = state of the other output bits of its serial port (inserted by hdcopy at run time).
 ; BUF = first of four reserved buffers (page 3+BUF, job slot BUF)
 ;
 ; The routines gbyte and sbyte are derived from OpenCBM (s2w-1581.a65, s2r-1581.a65),
@@ -35,10 +37,21 @@
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ;
 .setcpu "65C02"
+.ifdef HD
+port  = $8000
+ifr   = $800D
+ier   = $800E
+jobs  = $20+BUF
+ATNI  = 2              ; ATN is connected to CA1
+save  = $3B08
+.else
+BASE  = 0
 port  = $4001
 ifr   = $400D
 ier   = $400E
 jobs  = $28+BUF
+ATNI  = 1              ; ATN is connected to CA2
+.endif
 hdrs  = $2800+2*BUF
 tmp   = $F8
 ptr   = $F9
@@ -50,6 +63,19 @@ hdr   = $3B00          ; command, track, sector, count
 oldie = $3B04
 code  = $3B05
 ; GET and PUT transfer one byte via tmp, unrolled for speed. A is clobbered.
+.macro CLRP
+.ifdef HD
+        lda #BASE
+        sta port
+.else
+        stz port
+.endif
+.endmacro
+.macro ADDB
+.ifdef HD
+        ora #BASE
+.endif
+.endmacro
 .macro GET2
 .local g0,g1
 g0:     lda port
@@ -57,13 +83,13 @@ g0:     lda port
         lda port                ; DATA is stable when ATN changes, read it once more to be safe
         lsr
         ror tmp
-        stz port
+        CLRP
 g1:     lda port
         bpl g1
         lda port
         lsr
         ror tmp
-        lda #$18
+        lda #$18|BASE
         sta port
 .endmacro
 .macro GET
@@ -79,6 +105,7 @@ g1:     lda port
         lsr tmp
         rol
         asl
+        ADDB
         sta port
 b1:     lda port
         bmi b1
@@ -86,6 +113,7 @@ b1:     lda port
         lsr tmp
         rol
         asl
+        ADDB
         sta port
 b2:     lda port
         bpl b2
@@ -96,21 +124,28 @@ b2:     lda port
         PUT2
         PUT2
         PUT2
-        lda #$18
+        lda #$18|BASE
         sta port
 .endmacro
 .org $3800
         sei
         cld
+.ifdef HD
+        ldx #6                  ; keep the zero page of the DOS
+sv:     lda tmp,x
+        sta save,x
+        dex
+        bpl sv
+.endif
         lda ier
-        and #1
+        and #ATNI
         sta oldie
-        lda #1
-        sta ier                 ; disable ATN interrupt (CA2)
+        lda #ATNI
+        sta ier                 ; disable ATN interrupt
         lda #4
 w0:     bit port                ; CLK released?
         bne w0
-        lda #8
+        lda #8|BASE
         sta port                ; set CLK: ready
 w1:     lda port
         bpl w1                  ; wait for ATN
@@ -194,7 +229,11 @@ c2:     lda stat
 good:   lda hdr
         cmp #2
         beq echo
+.ifdef HD
+        lda #$FF                ; writing is not supported
+.else
         jsr store
+.endif
 answer: jsr sbyte
         jmp main
 echo:   lda #0
@@ -208,7 +247,11 @@ tx:     lda (ptr),y
         dec cnt
         bne tx
         jmp main
-quit:   lda hdr+1
+quit:
+.ifdef HD
+        lda #0
+.else
+        lda hdr+1
         sta hdrs
         lda hdr+2
         sta hdrs+1
@@ -220,16 +263,24 @@ quit:   lda hdr+1
         jsr wait
         sei
         lda stat
+.endif
         jsr sbyte
 w2:     bit port
         bmi w2                  ; ATN released again?
-        lda #$10                ; idle state as in the DOS (automatic ATN acknowledge on)
+.ifdef HD
+        ldx #6
+rs:     lda save,x
+        sta tmp,x
+        dex
+        bpl rs
+.endif
+        lda #$10|BASE           ; idle state as in the DOS (automatic ATN acknowledge on)
         sta port
-        lda #1
+        lda #ATNI
         sta ifr
         lda oldie
         beq noie
-        lda #$81
+        lda #$80|ATNI
         sta ier
 noie:   cli
         rts
@@ -240,7 +291,9 @@ first:  stz ptr
         sta cnt
         ldy #0
         rts
+.ifndef HD
 store:  lda #$90                ; write blocks
+.endif
 jobn:   sta code                ; job for hdr+3 blocks
         stz stat
         ldx #0
@@ -281,13 +334,13 @@ g0:     lda port
         lda port
         lsr
         ror tmp
-        stz port
+        CLRP
 g1:     lda port
         bpl g1
         lda port
         lsr
         ror tmp
-        lda #$18
+        lda #$18|BASE
         sta port
         dex
         bne g0
@@ -299,6 +352,7 @@ b0:     lda #0
         lsr tmp
         rol
         asl
+        ADDB
         sta port
 b1:     lda port
         bmi b1
@@ -306,11 +360,12 @@ b1:     lda port
         lsr tmp
         rol
         asl
+        ADDB
         sta port
 b2:     lda port
         bpl b2
         dex
         bne b0
-        lda #$18
+        lda #$18|BASE
         sta port
         rts

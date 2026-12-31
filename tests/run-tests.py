@@ -145,6 +145,39 @@ def main():
         now = open(disk, "rb").read()
         report("write d81 to a 1581 partition", rc == 0 and now[819200:1638400] == open(d81, "rb").read()
                and now[:819200] == before[:819200] and now[1638400:] == before[1638400:])
+        # hdcopy: a simulated hard drive with the partitions of a D4M image
+        hd = os.path.join(tmp, "hdcopy")
+        subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", "-I" + os.path.join(here, "posix"),
+                               "-o", hd, os.path.join(src, "hdcopy.c"), "-ldl", "-lpthread"])
+        parts = [(1, 2, 0, 342), (2, 3, 342, 684), (5, 1, 1026, 1280), (6, 4, 2306, 1600)]
+        data, _ = image("d4m", parts, random.Random(5))
+        size = {2: 683, 3: 1366, 4: 3200}
+        for fault in ({}, {"FAKE_STUCK": 1}, {"FAKE_TERR": 7}):
+            for mode in ("s2", "original"):
+                ok = True
+                for nr, typ, start, length in parts:
+                    out_file = os.path.join(tmp, "hd%d.%s" % (nr, {1: "dnp", 2: "d64", 3: "d71", 4: "d81"}[typ]))
+                    if os.path.exists(out_file):
+                        os.remove(out_file)
+                    put(data)
+                    rc, out = run("-t", mode, "-p", str(nr), "8", out_file, prog=hd, FAKE_ID="CMD HD", **fault)
+                    want = data[start * 512:start * 512 + size.get(typ, length * 2) * 256]
+                    good = rc == 0 and open(out_file, "rb").read() == want and open(disk, "rb").read() == data
+                    if not good:
+                        print(out[-600:])
+                    ok = ok and good
+                report("hdcopy reads all partition types, %s %s" % (mode, fault or ""), ok)
+        rc, out = run("-n", "-i", "8", prog=hd, FAKE_ID="CMD HD")
+        report("hdcopy lists the partitions", rc == 0 and "4 partitions" in out)
+        rc, out = run("-S", "8", prog=hd, FAKE_ID="CMD HD")
+        report("hdcopy speed test", rc == 0 and "terminated cleanly" in out)
+        bad = os.path.join(tmp, "must-not-exist.d81")
+        ok = True
+        for args, env in ((("-p", "6", "8", bad), {}), (("-p", "99", "8", bad), {"FAKE_ID": "CMD HD"}), (("-p", "1", "8", bad), {"FAKE_ID": "CMD HD"}),
+                          (("-p", "6", "8", bad), {"FAKE_ID": "CMD HD", "FAKE_BAD": 2306 * 2 + 77}), (("-p", "6", bad, "8"), {"FAKE_ID": "CMD HD"})):
+            rc, out = run(*args, prog=hd, **env)
+            ok = ok and rc == 2 and not os.path.exists(bad) and open(disk, "rb").read() == data
+        report("hdcopy rejects wrong drives, partitions and arguments", ok)
     try:
         import py65  # noqa: F401
     except ImportError:
@@ -153,6 +186,8 @@ def main():
         for buf in (20, 16, 12, 8):
             p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf)], stdout=subprocess.PIPE)
             report("fast loader simulation, buffer %d" % buf, p.returncode == 0)
+            p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf), "hd"], stdout=subprocess.PIPE)
+            report("fast loader simulation for the CMD HD, buffer %d" % buf, p.returncode == 0)
             p = subprocess.run([sys.executable, os.path.join(here, "sim_check.py"), str(buf)], stdout=subprocess.PIPE)
             report("fast verify simulation, buffer %d" % buf, p.returncode == 0)
     return 1 if failed else 0
