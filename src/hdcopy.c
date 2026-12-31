@@ -12,7 +12,12 @@
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
 #include <ctype.h>
-#define HDVERSION "0.3"
+#define HDVERSION "0.4"
+#ifdef _WIN32
+#define SEP "\\"
+#else
+#define SEP "/"
+#endif
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }
@@ -133,7 +138,7 @@ static int hd_all(const char *dir, int ignore)
             int c = p[i].name[k] & 0x7F; name[m++] = isalnum(c) || c == ' ' || c == '-' ? (char)c : '_'; }
         while (m && name[m - 1] == ' ') m--;
         name[m] = 0;
-        snprintf(path, sizeof path, "%s%s%03d %s.%s", dir, l && strchr("/\\", dir[l - 1]) ? "" : "/", p[i].nr, name, ext);
+        snprintf(path, sizeof path, "%s%s%03d %s.%s", dir, l && strchr("/\\", dir[l - 1]) ? "" : SEP, p[i].nr, name, ext);
         if ((f = fopen(path, "rb"))) { fclose(f); printf("%s already exists, skipped.\n", path); skipped++; continue; }
         printf("\nPartition %d of this drive (%d of %d):\n", p[i].nr, i + 1, n);
         rc |= hd_read(p[i].nr, path, ignore); done++; sum += p[i].size;
