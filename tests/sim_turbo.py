@@ -1,12 +1,12 @@
 """Cycle-level simulation of the fast loader: 65C02 drive CPU, IEC bus and ZoomFloppy (needs py65)."""
 import os,random,re,sys
-HD='hd' in sys.argv; BASE=0x60 if HD else 0; ATNI=2 if HD else 1; JOB=0x20 if HD else 0x28
+HDW='hdw' in sys.argv; HD='hd' in sys.argv or HDW; BASE=0x60 if HD else 0; ATNI=2 if HD else 1; JOB=0x20 if HD else 0x28
 PORT,IFR,IER=(0x8000,0x800D,0x800E) if HD else (0x4001,0x400D,0x400E)
 def subprocess_code(b):
     if HD:
         inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbohd_inc.h')).read()
-        code=[int(x) for x in re.search(r'hd_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(',')]
-        for i in re.search(r'hd_base\[\] = \{([^}]*)\}',inc).group(1).split(','): code[int(i)]|=BASE
+        code=[int(x) for x in re.search(('hdw' if HDW else 'hd')+r'_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(',')]
+        for i in re.search(('hdw' if HDW else 'hd')+r'_base\[\] = \{([^}]*)\}',inc).group(1).split(','): code[int(i)]|=BASE
         return bytes(code)
     inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbo_inc.h')).read()
     return bytes(int(x) for x in re.search(r'turbo_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(','))
@@ -72,7 +72,7 @@ def host():
     t2=now[0]; res.append(('echo',st,bytes(e)==d,'%.0f/%.0f Byte/s'%(1024/(t1-t0)*1e6,1024/(t2-t1)*1e6)))
     for n,(t,s) in ((4,(1,0)),(1,(50,255)),(3,(7,13))):
         d=random.randbytes(n*256); st=yield from packet(1,t,s,d)
-        if HD:
+        if HD and not HDW:
             res.append(('refused',st==0xFF and not disk.get((t,s))))
             for i in range(n): disk[t,s+i]=d[i*256:i*256+256]
             continue

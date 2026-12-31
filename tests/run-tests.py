@@ -177,6 +177,44 @@ def main():
                and rc3 == 2 and "$05" in out3 and rc4 == 2 and "job" not in out4 and open(disk, "rb").read() == data)
         rc, out = run("-S", "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy speed test", rc == 0 and "terminated cleanly" in out)
+        # hdcopy: writing must change exactly one partition
+        rnd = random.Random(9)
+        ext = {1: "dnp", 2: "d64", 3: "d71", 4: "d81"}
+        for fault in ({}, {"FAKE_STUCK": 1}, {"FAKE_TERR": 7}):
+            for mode in ("s2", "original"):
+                ok = True
+                for nr, typ, start, length in parts:
+                    new = rnd.randbytes(size.get(typ, length * 2) * 256)
+                    img = os.path.join(tmp, "new." + ext[typ])
+                    with open(img, "wb") as f:
+                        f.write(new)
+                    put(data)
+                    want = data[:start * 512] + new + data[start * 512 + len(new):]
+                    rc, out = run("-t", mode, "-p", str(nr), img, "8", prog=hd, answer="YES\n", FAKE_ID="CMD HD", **fault)
+                    good = rc == 0 and "Verify OK" in out and open(disk, "rb").read() == want
+                    rc, out2 = run("-t", mode, "-c", "-p", str(nr), img, "8", prog=hd, FAKE_ID="CMD HD", **fault)
+                    good = good and rc == 0 and "Verify OK" in out2
+                    if not good:
+                        print(out[-600:], out2[-300:])
+                    ok = ok and good
+                report("hdcopy writes only the selected partition, %s %s" % (mode, fault or ""), ok)
+        put(data)
+        rc, out = run("-c", "-p", "6", img, "8", prog=hd, FAKE_ID="CMD HD")
+        report("hdcopy --check finds differences", rc == 1 and "blocks are different" in out)
+        short = os.path.join(tmp, "short.d81")
+        with open(short, "wb") as f:
+            f.write(new[:-256])
+        ok = True
+        for args, answer, env, code in ((("-p", "6", img, "8"), "", {}, 1), (("-p", "6", img, "8"), "yes\n", {}, 1), (("-p", "6", img, "8"), "\n", {}, 1),
+                                        (("-p", "6", short, "8"), "YES\n", {}, 2), (("-p", "5", img, "8"), "YES\n", {}, 2), (("-p", "7", img, "8"), "YES\n", {}, 2),
+                                        ((img, "8"), "YES\n", {}, 2), (("-a", img, "8"), "YES\n", {}, 2), (("-p", "6", img, "8"), "YES\n", {"FAKE_WP": 1}, 2),
+                                        (("-t", "original", "-p", "6", img, "8"), "YES\n", {"FAKE_WP": 1}, 2), (("-p", "6", img, "8"), "YES\n", {"FAKE_ID": "CMD FD"}, 2)):
+            rc, out = run(*args, prog=hd, answer=answer, **{"FAKE_ID": "CMD HD", **env})
+            good = rc == code and open(disk, "rb").read() == data and ("FAKE_WP" not in env or "protect" in out.lower())
+            if not good:
+                print(args, answer, env, rc, out[-500:])
+            ok = ok and good
+        report("hdcopy does not write without YES, with wrong images or write protection", ok)
         folder = os.path.join(tmp, "backup")
         os.mkdir(folder)
         rc1, out1 = run("-a", "8", folder, prog=hd, FAKE_ID="CMD HD")
@@ -203,6 +241,8 @@ def main():
             report("fast loader simulation, buffer %d" % buf, p.returncode == 0)
             p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf), "hd"], stdout=subprocess.PIPE)
             report("fast loader simulation for the CMD HD, buffer %d" % buf, p.returncode == 0)
+            p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf), "hdw"], stdout=subprocess.PIPE)
+            report("fast loader simulation for the CMD HD with writing, buffer %d" % buf, p.returncode == 0)
             p = subprocess.run([sys.executable, os.path.join(here, "sim_check.py"), str(buf)], stdout=subprocess.PIPE)
             report("fast verify simulation, buffer %d" % buf, p.returncode == 0)
     return 1 if failed else 0

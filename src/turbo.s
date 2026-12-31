@@ -1,5 +1,6 @@
 ; Fast loader for CMD FD-2000/4000, "serial 2" protocol of OpenCBM/xum1541.
 ; With HD defined: read-only variant for the CMD HD. It contains no code to write to the disk.
+; With HD and HDW defined: variant for the CMD HD that can also write.
 ; BASE = state of the other output bits of its serial port (inserted by hdcopy at run time).
 ; BUF = first of four reserved buffers (page 3+BUF, job slot BUF)
 ;
@@ -44,7 +45,13 @@ ier   = $800E
 jobs  = $20+BUF
 ATNI  = 2              ; ATN is connected to CA1
 save  = $3B08
+.ifdef HDW
+WRITES = 1
 .else
+WRITES = 0
+.endif
+.else
+WRITES = 1
 BASE  = 0
 port  = $4001
 ifr   = $400D
@@ -229,10 +236,10 @@ c2:     lda stat
 good:   lda hdr
         cmp #2
         beq echo
-.ifdef HD
-        lda #$FF                ; writing is not supported
-.else
+.if WRITES
         jsr store
+.else
+        lda #$FF                ; writing is not supported
 .endif
 answer: jsr sbyte
         jmp main
@@ -291,7 +298,7 @@ first:  stz ptr
         sta cnt
         ldy #0
         rts
-.ifndef HD
+.if WRITES
 store:  lda #$90                ; write blocks
 .endif
 jobn:   sta code                ; job for hdr+3 blocks

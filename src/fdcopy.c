@@ -59,6 +59,7 @@ static int  (__cdecl *p_s2w)(HANDLE, const u8 *, unsigned);
 #include "turbo_inc.h"
 #ifdef HDCOPY
 #include "turbohd_inc.h"
+static int hd_write;        /* 1 = load the variant of the fast loader that can write */
 #endif
 
 static int turbo = 1;        /* fast loader, disabled by --transfer=original */
@@ -878,7 +879,7 @@ static void turbo_start(void)
     if (memcmp(id, DRIVE_ID, 6)) die("serial2 needs a " DRIVE_NAME " drive");
     close_channel(); table_open();
 #ifdef HDCOPY
-#define T(b) if (tbuf == b) { c = hd_##b; len = sizeof hd_##b; }
+#define T(b) if (tbuf == b) { c = hd_write ? hdw_##b : hd_##b; len = hd_write ? sizeof hdw_##b : sizeof hd_##b; }
 #else
 #define T(b) if (tbuf == b) { c = turbo_##b; len = sizeof turbo_##b; }
 #endif
@@ -887,7 +888,8 @@ static void turbo_start(void)
     {   /* keep the state of the other two output bits of the serial port */
         static u8 code[0x300]; u8 port; unsigned i;
         mem_read(0x8000, &port, 1); memcpy(code, c, len); c = code;
-        for (i = 0; i < sizeof hd_base / sizeof *hd_base; i++) code[hd_base[i]] |= port & 0x60;
+        if (hd_write) for (i = 0; i < sizeof hdw_base / sizeof *hdw_base; i++) code[hdw_base[i]] |= port & 0x60;
+        else for (i = 0; i < sizeof hd_base / sizeof *hd_base; i++) code[hd_base[i]] |= port & 0x60;
     }
 #endif
     upload(0x3800, c, len);
