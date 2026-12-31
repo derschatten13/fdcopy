@@ -350,9 +350,9 @@ def main():
             rc, out = run(*args, prog=hd, **env)
             ok = ok and rc == 2 and not os.path.exists(bad) and open(disk, "rb").read() == data
         report("hdcopy rejects wrong drives, partitions and arguments", ok)
-        # fdread and hdread: single files from all partition types and from subdirectories
+        # cmdread: single files from all partition types and from subdirectories
         readers = {}
-        for name, flags in (("fdread", []), ("hdread", ["-DHDCOPY"])):
+        for name, flags in (("cmdread", []),):
             readers[name] = os.path.join(tmp, name)
             subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", *flags, "-I" + os.path.join(here, "posix"),
                                    "-o", readers[name], os.path.join(src, "cmdread.c"), "-ldl", "-lpthread"])
@@ -367,7 +367,7 @@ def main():
             got = {f: open(os.path.join(folder, f), "rb").read() for f in os.listdir(folder)} if os.path.isdir(folder) else {}
             return got == {n.replace("/", "_") + ".prg": folder_files[n] for n in names}
 
-        for name, env in (("fdread", {}), ("hdread", {"FAKE_ID": "CMD HD"}), ("fdread", {"FAKE_STUCK": 1, "FAKE_TERR": 7}), ("hdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7})):
+        for name, env in (("cmdread", {}), ("cmdread", {"FAKE_ID": "CMD HD"}), ("cmdread", {"FAKE_STUCK": 1, "FAKE_TERR": 7}), ("cmdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7})):
             prog = readers[name]
             ok = True
             for mode in ("s2", "original"):
@@ -394,20 +394,115 @@ def main():
                 ok = ok and rc == 2 and "no subdirectory" in out
                 rc, out = run("-t", mode, "-p", "5", "8", "NOTHERE", prog=prog, **env)
                 ok = ok and rc == 1 and "No file" in out and open(disk, "rb").read() == disk4
-                if name == "fdread":
+                if "FAKE_ID" not in env:
                     put(whole)
                     out_dir = tempfile.mkdtemp(dir=tmp)
                     rc, out = run("-t", mode, "8", "*", out_dir, prog=prog, **env)
                     ok = ok and rc == 0 and folder_ok(out_dir, list(files), files)
-            report("%s copies files %s" % (name, {k: v for k, v in env.items() if k != "FAKE_ID"} or ""), ok)
+            report("%s copies files %s" % (name, env or ""), ok)
+        # cmdwrite, on empty images made by fdcopy --create
+        writers = {}
+        for name, flags in (("cmdwrite", []),):
+            writers[name] = os.path.join(tmp, name)
+            subprocess.check_call(["gcc", "-g", "-w", "-fsanitize=address,undefined", *flags, "-I" + os.path.join(here, "posix"),
+                                   "-o", writers[name], os.path.join(src, "cmdwrite.c"), "-ldl", "-lpthread"])
+        layout = [(1, 2, 0, 342), (2, 3, 342, 684), (5, 1, 1026, 1280), (6, 4, 2306, 1600)]
+        base = bytearray(image("d4m", layout, rnd)[0])
+        for nr, typ, start, length in layout:
+            img4 = os.path.join(tmp, "part%d.%s" % (nr, ext[typ]))
+            run("-C", *(["10"] if typ == 1 else []), "TEST", img4)
+            content = open(img4, "rb").read()
+            base[start * 512:start * 512 + len(content)] = content
+        base = bytes(base)
+        pc = tempfile.mkdtemp(dir=tmp)
+        local = {}
+        for n, content in {"hello.prg": rnd.randbytes(3000), "one.prg": b"x", "Text file.seq": b"HELLO\r" * 100, "user.usr": rnd.randbytes(254),
+                           "noext": rnd.randbytes(5081), "m_y-game.prg": rnd.randbytes(20000)}.items():
+            local[n] = content
+            with open(os.path.join(pc, n), "wb") as f:
+                f.write(content)
+        for i in range(12):
+            local["f%d.prg" % i] = rnd.randbytes(100 + i * 77)
+            with open(os.path.join(pc, "f%d.prg" % i), "wb") as f:
+                f.write(local["f%d.prg" % i])
+        big = os.path.join(pc, "big.prg")
+        with open(big, "wb") as f:
+            f.write(rnd.randbytes(170000))
+        host = {n: (n if "." in n else n + ".prg").upper() for n in local}
+
+        def back(reader, nr, sub, **env):
+            out_dir = tempfile.mkdtemp(dir=tmp)
+            run(*(["-p", str(nr)] if nr else []), "8", sub + "*", out_dir, prog=readers[reader], **env)
+            return {f.upper(): open(os.path.join(out_dir, f), "rb").read() for f in os.listdir(out_dir)}
+
+        wanted = {host[n]: c for n, c in local.items()}
+        for name, reader, env in (("cmdwrite", "cmdread", {}), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD"}), ("cmdwrite", "cmdread", {"FAKE_ID": "CMD HD", "FAKE_STUCK": 1, "FAKE_TERR": 7})):
+            prog, w = writers[name], lambda *a, answer="", **k: run(*a, prog=writers[name], answer=answer, **{**env, **k})
+            ok = True
+            for nr, typ, start, length in layout:
+                put(base)
+                steps = []
+                n1 = size.get(typ, length * 2) * 256
+                rc, out = w("-p", str(nr), *[os.path.join(pc, n) for n in local], "8")
+                steps.append(rc == 0 and out.count("verify OK") == len(local) and back(reader, nr, "", **env) == wanted)
+                now = open(disk, "rb").read()
+                steps.append(now[:start * 512] == base[:start * 512] and now[start * 512 + n1:] == base[start * 512 + n1:])
+                rc, out = w("-p", str(nr), os.path.join(pc, "hello.prg"), "8")              # exists
+                steps.append(rc == 2 and "already exists" in out and open(disk, "rb").read() == now)
+                rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "noext"), "8")     # replace, not confirmed
+                steps.append(rc == 1 and open(disk, "rb").read() == now)
+                rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "noext"), "8", answer="YES\n")
+                new_state = {**wanted, "HELLO.PRG": local["noext"]}
+                steps.append(rc == 0 and "replaced" in out and back(reader, nr, "", **env) == new_state)
+                rc, out = w("-p", str(nr), "-R", "--name=HELLO", os.path.join(pc, "one.prg"), "8", answer="YES\n", FAKE_CORRUPT=1)
+                state = back(reader, nr, "", **env)
+                steps.append(rc == 1 and "VERIFY ERROR" in out and state.pop("CMDWRITE.0.PRG", None) is not None and state == new_state)
+                w("-p", str(nr), "-D", "8", "CMDWRITE*", answer="YES\n")
+                now = open(disk, "rb").read()
+                rc, out = w("-p", str(nr), "-D", "8", "F?", answer="no\n")
+                steps.append(rc == 1 and out.count("PRG") == 10 and open(disk, "rb").read() == now)
+                rc, out = w("-p", str(nr), "-D", "8", "f?", answer="YES\n")
+                steps.append(rc == 0 and out.count("deleted") == 10 and back(reader, nr, "", **env) == {n: c for n, c in new_state.items() if not (len(n) == 6 and n[0] == "F")})
+                now = open(disk, "rb").read()
+                rc, out = w("-p", str(nr), os.path.join(pc, "f3.prg"), "8", FAKE_WP=1)
+                steps.append(rc == 1 and "WRITE PROTECT" in out and open(disk, "rb").read() == now)
+                rc, out = w("-p", str(nr), "--name=NEW", os.path.join(pc, "m_y-game.prg"), "8", FAKE_FULLAT=9000)
+                steps.append(rc == 1 and "DISK FULL" in out and "was removed" in out and "NEW.PRG" not in back(reader, nr, "", **env))
+                if typ == 2:
+                    rc, out = w("-p", str(nr), big, "8")
+                    steps.append(rc == 2 and "Not enough space" in out)
+                if typ == 1:
+                    put(base)
+                    rc, out = w("-p", str(nr), "-M", "8", "/GAMES/")
+                    rc2, out2 = w("-p", str(nr), "-M", "8", "/games/ACTION")
+                    rc3, out3 = w("-p", str(nr), *[os.path.join(pc, n) for n in local], "8", "/GAMES/ACTION/")
+                    rc4, out4 = w("-p", str(nr), "-R", os.path.join(pc, "hello.prg"), "8", "/GAMES/ACTION/", answer="YES\n")
+                    rc5, out5 = w("-p", str(nr), "-M", "8", "/GAMES")
+                    steps.append((rc, rc2, rc3, rc4, rc5) == (0, 0, 0, 0, 2) and back(reader, nr, "/GAMES/ACTION/", **env) == wanted and back(reader, nr, "", **env) == {})
+                    rc, out = w("-p", str(nr), "-D", "8", "GAMES", answer="YES\n")
+                    steps.append(rc == 1 and "skipped" in out)
+                if not all(steps):
+                    print(name, nr, steps, out[-1200:])
+                ok = ok and all(steps)
+            report("%s writes, replaces and deletes files %s" % (name, env or ""), ok)
+        rc, _ = run("-C", "TEST", os.path.join(tmp, "whole2.d81"))
+        put(open(os.path.join(tmp, "whole2.d81"), "rb").read())
+        rc, out = run(*[os.path.join(pc, n) for n in local], "8", prog=writers["cmdwrite"])
+        ok = rc == 0 and back("cmdread", 0, "") == wanted
+        now = open(disk, "rb").read()
+        for args in ((os.path.join(pc, "one.prg"),), ("8",), ("8", os.path.join(pc, "one.prg")), ("-D", "8", ""), (os.path.join(pc, "one.prg"), "8", "NODIR"),
+                     ("--name=A:B", os.path.join(pc, "one.prg"), "8"), ("--name=THIS NAME IS TOO LONG", os.path.join(pc, "one.prg"), "8"), (os.path.join(pc, "nofile"), "8")):
+            ok = ok and run(*args, prog=writers["cmdwrite"])[0] == 2 and open(disk, "rb").read() == now
+        ok = ok and run(os.path.join(pc, "one.prg"), "8", prog=writers["cmdwrite"], FAKE_ID="JIFFYX")[0] == 2 and open(disk, "rb").read() == now
+        report("cmdwrite with a true 1581 disk and with wrong arguments", ok)
         # damaged directory: endless chain
         broken = bytearray(disk4)
         o = parts[2][2] * 512 + 34 * 256
         broken[o:o + 2] = bytes([1, 34])
         put(broken)
-        rc, out = run("-p", "5", "8", prog=readers["hdread"], FAKE_ID="CMD HD")
-        rc2, out2 = run("-p", "5", "8", prog=readers["hdread"])
-        report("hdread stops at damaged directories and other drives", rc == 2 and "damaged" in out and rc2 == 2 and "not a CMD HD" in out2)
+        rc, out = run("-p", "5", "8", prog=readers["cmdread"], FAKE_ID="CMD HD")
+        rc2, out2 = run("-p", "5", "8", prog=readers["cmdread"], FAKE_ID="JIFFYX")
+        report("cmdread stops at damaged directories and other drives", rc == 2 and "damaged" in out and rc2 == 2 and "is not a CMD FD" in out2)
     try:
         import py65  # noqa: F401
     except ImportError:

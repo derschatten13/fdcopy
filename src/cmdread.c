@@ -1,6 +1,6 @@
 /*
- * fdread / hdread - show directories of a CMD FD or CMD HD and copy single files to the PC, using
- * OpenCBM and a ZoomFloppy. With HDCOPY defined, this is hdread. It only reads.
+ * cmdread - show directories of a CMD FD or CMD HD and copy single files to the PC, using OpenCBM
+ * and a ZoomFloppy. The type of the drive is detected automatically. It only reads.
  *
  * It shares the drive functions of fdcopy.c.
  *
@@ -8,20 +8,17 @@
  * terms of the GNU General Public License as published by the Free Software Foundation;
  * either version 2 of the License, or (at your option) any later version.
  */
+#define ANYDRIVE            /* FD and HD */
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define RVERSION "0.1"
-#ifdef HDCOPY
-#define PROG "hdread"
-#define DRIVE "CMD HD"
-#define EX_DEV "13"
-#define MAXPART 254
+#define RVERSION "0.3"
+#ifdef CMDWRITE
+#define PROG "cmdwrite"
 #else
-#define PROG "fdread"
-#define DRIVE "CMD FD-2000/FD-4000"
-#define EX_DEV "12"
-#define MAXPART 31
+#define PROG "cmdread"
 #endif
+#define DRIVE "CMD FD-2000/FD-4000 or CMD HD"
+#define EX_DEV "12"
 
 typedef struct { u8 type, t, s, name[16]; int blocks; } Entry;
 static Part part; static long part_blocks;
@@ -153,49 +150,54 @@ static void show_dir(const Entry *e, int n, const u8 *head)
 }
 
 /* ---- Files ---- */
+/* Read a file completely; returns malloc'ed data or NULL (err is set; stop: aborted) */
+static u8 *load_file(const Entry *e, const char *nm, long *size)
+{
+    u8 b[BLOCK], *d = malloc(65536); long len = 0, cap = 65536, cnt = 0; int t = e->t, s = e->s, n = 1, k;
+    if (!d) quit("Out of memory");
+    while (t) {
+        if (++cnt > part_blocks) { fail("endless chain, the file is damaged"); free(d); return NULL; }
+        if (get_block(t, s, n, b) < 0 || stop) { free(d); return NULL; }
+        if (len + BLOCK > cap && !(d = realloc(d, cap = cap * 2))) quit("Out of memory");
+        n = b[0] == t && b[1] == s + 1 ? 4 : 1;         /* consecutive blocks: read ahead */
+        k = b[0] ? 254 : b[1] < 1 ? 0 : b[1] - 1;
+        memcpy(d + len, b + 2, k); len += k;
+        t = b[0]; s = b[1];
+        if (!no_progress && cnt % 16 == 0) { printf("\r  %-16s  %ld blocks ", nm, cnt); fflush(stdout); }
+        if (turbo_on) beat = GetTickCount();
+    }
+    *size = len;
+    return d;
+}
+
+#ifndef CMDWRITE
 static int save_file(const Entry *e, const char *dir)
 {
-    char nm[17], hn[24], path[MAX_PATH]; u8 b[BLOCK], *d = NULL; long len = 0, cap = 0, cnt = 0; int t = e->t, s = e->s, n = 1, k; FILE *f;
+    char nm[17], hn[24], path[MAX_PATH]; u8 *d; long len = 0; FILE *f;
     size_t l = strlen(dir); DWORD t1 = GetTickCount(), ms;
     name_text(e->name, nm); host_name(nm, hn);
     snprintf(path, sizeof path, "%s%s%s.%c%c%c", dir, !l || strchr("/\\", dir[l - 1]) ? "" : SEP, hn,
              type_name(e->type)[0] | 32, type_name(e->type)[1] | 32, type_name(e->type)[2] | 32);
     if ((f = fopen(path, "rb"))) { fclose(f); printf("  %-16s  %s already exists, skipped\n", nm, path); return 1; }
-    while (t) {
-        if (++cnt > part_blocks) { fail("endless chain, the file is damaged"); goto bad; }
-        if (get_block(t, s, n, b) < 0) goto bad;
-        if (len + BLOCK > cap && !(d = realloc(d, cap = cap * 2 + 65536))) quit("Out of memory");
-        n = b[0] == t && b[1] == s + 1 ? 4 : 1;         /* consecutive blocks: read ahead */
-        k = b[0] ? 254 : b[1] < 1 ? 0 : b[1] - 1;
-        memcpy(d + len, b + 2, k); len += k;
-        t = b[0]; s = b[1];
-        if (stop) { free(d); return 1; }
-        if (!no_progress && cnt % 16 == 0) { printf("\r  %-16s  %ld blocks ", nm, cnt); fflush(stdout); }
-        beat = GetTickCount();
-    }
+    d = load_file(e, nm, &len);
+    if (!no_progress) printf("\r%60s\r", "");
+    if (stop) return 1;
+    if (!d) { printf("  %-16s  NOT SAVED: %s\n", nm, err); return 1; }
     ms = GetTickCount() - t1;
     f = fopen(path, "wb");
     if (!f || (len && fwrite(d, 1, len, f) != (size_t)len) || fclose(f)) quit("Cannot write %s", path);
     free(d);
-    if (!no_progress) printf("\r%60s\r", "");
     printf("  %-16s  %ld bytes, %.1f KB/s -> %s\n", nm, len, len / 1.024 / (ms ? ms : 1), path); fflush(stdout);
     return 0;
-bad:
-    free(d);
-    if (!no_progress) printf("\r%60s\r", "");
-    printf("  %-16s  NOT SAVED: %s\n", nm, err);
-    return 1;
 }
+#endif
 
 /* Select the partition (0 = current) and start the fast loader; returns the partition to restore */
 static int open_part(int nr)
 {
     int old = 0, ht, hs, r, e; u8 a[BLOCK], b[BLOCK]; double u, d;
-#ifndef HDCOPY
-    { Part p[32]; int f81, n; disk(&f81, p, &n, 0); if (f81) { if (nr > 0) die("This is a 1581 disk without partitions"); nr = -1; part = WHOLE; } }
-    if (nr >= 0)
-#endif
-    {
+    if (!HD) { Part p[32]; int f81, n; if (nr > 31) die("This drive has no partition %d", nr); disk(&f81, p, &n, 0); if (f81) { if (nr > 0) die("This is a 1581 disk without partitions"); nr = -1; part = WHOLE; } }
+    if (nr >= 0) {
         old = current_part(); if (!nr) nr = old;
         MUST(part_info(nr, &part)); MUST(drain());
         if (!part.type) ntrace = 0, die("There is no partition %d", nr);
@@ -214,6 +216,32 @@ static int open_part(int nr)
     return old;
 }
 
+/* Follow the subdirectories in pat; *rest = what remains behind the last slash. Returns the entries
+ * of the last directory. If dos is given, it gets the path as the DOS needs it: //DIR/SUB/ */
+static Entry *follow_path(char *pat, char **rest, int *count, u8 *head, char *dos)
+{
+    Entry *e; char *p, *q; int i, n, l;
+    e = read_dir(part.type == 1 ? 1 : part.type == 4 ? 40 : 18, part.type == 1, &n, head);
+    if (dos) *dos = 0;
+    for (p = pat; *p == '/'; p++) ;
+    while ((q = strchr(p, '/'))) {
+        char nm[17]; int t, s; *q = 0;
+        for (i = 0; i < n; i++) { name_text(e[i].name, nm); if ((e[i].type & 0x8F) == 0x86 && match(p, nm)) break; }
+        if (i == n) { ntrace = 0; quit("There is no subdirectory \"%s\"", p); }
+        if (dos) {
+            if (strlen(dos) > 150) quit("The path is too long");
+            if (!*dos) strcpy(dos, "//");
+            for (l = (int)strlen(dos), t = 0; t < 16 && e[i].name[t] != 0xA0; t++) dos[l++] = (char)e[i].name[t];
+            dos[l++] = '/'; dos[l] = 0;
+        }
+        t = e[i].t; s = e[i].s; free(e); e = read_dir(t, s, &n, head);
+        for (p = q + 1; *p == '/'; p++) ;
+    }
+    *rest = p; *count = n;
+    return e;
+}
+
+#ifndef CMDWRITE
 static void rusage(FILE *f)
 {
     fputs(
@@ -248,15 +276,15 @@ int main(int argc, char **argv)
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"no-progress", 0, 0, 'n'}, {"partition", 1, 0, 'p'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
-    const char *dll = NULL, *dir = "."; char pat[256] = "", *p, *q; size_t l; u8 head[BLOCK]; Entry *e;
-    int o, nr = 0, n, i, old, rc = 0, ht, hs, found = 0;
+    const char *dll = NULL, *dir = "."; char pat[256] = "", *p; size_t l; u8 head[BLOCK]; Entry *e;
+    int o, nr = 0, n, i, old, rc = 0, found = 0;
     if (argc < 2) { rusage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
     while ((o = getopt_long(argc, argv, "hV@:np:t:r:L:", lo, NULL)) != -1) switch (o) {
         case 'h': rusage(stdout); return 0;
         case 'V': printf(PROG " " RVERSION "\n"); return 0;
         case '@': adapter = optarg; break;
         case 'n': no_progress = 1; break;
-        case 'p': nr = (int)number(optarg, 1, MAXPART, "--partition"); break;
+        case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;
         case 't':
             l = strlen(optarg);
             if (l && (!strncmp(optarg, "auto", l) || !strncmp(optarg, "serial2", l) || !strcmp(optarg, "s2"))) turbo = 1;
@@ -277,16 +305,7 @@ int main(int argc, char **argv)
     SetConsoleCtrlHandler(on_ctrl, TRUE);
     drive_open(dll);
     old = open_part(nr);
-    ht = part.type == 1 ? 1 : part.type == 4 ? 40 : 18; hs = part.type == 1;
-    e = read_dir(ht, hs, &n, head);
-    for (p = pat; *p == '/'; p++) ;
-    while ((q = strchr(p, '/'))) {                              /* follow the path */
-        char nm[17]; *q = 0;
-        for (i = 0; i < n; i++) { name_text(e[i].name, nm); if ((e[i].type & 0x8F) == 0x86 && match(p, nm)) break; }
-        if (i == n) { ntrace = 0; quit("There is no subdirectory \"%s\"", p); }
-        ht = e[i].t; hs = e[i].s; free(e); e = read_dir(ht, hs, &n, head);
-        for (p = q + 1; *p == '/'; p++) ;
-    }
+    e = follow_path(pat, &p, &n, head, NULL);
     if (!*p) show_dir(e, n, head);
     else {
         if (n && strcmp(dir, ".")) CreateDirectoryA(dir, NULL);
@@ -301,9 +320,10 @@ int main(int argc, char **argv)
         if (!found) { printf("No file matches \"%s\".\n", p); rc = 1; }
     }
     free(e);
-    if (turbo) turbo_end(ht, hs);
+    if (turbo) turbo_end(1, 0);
     if (stop) { printf("Aborted.\n"); rc = 3; }
     restore(old);
     finish(rc);
     return rc;
 }
+#endif /* CMDWRITE */

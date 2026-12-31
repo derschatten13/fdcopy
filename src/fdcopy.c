@@ -19,13 +19,22 @@
 #include <string.h>
 
 #define VERSION "2.20"
-#ifdef HDCOPY
-#define DRIVE_ID "CMD HD"
+/* HD: the drive is a CMD HD. fdcopy and fdformat only accept an FD, hdcopy only an HD; with ANYDRIVE
+ * defined (cmdread, cmdwrite), check_drive() detects the drive. */
+#if defined ANYDRIVE
+static int is_hd;
+#define HD is_hd
+#define WITH_HD
+#define DRIVE_NAME "CMD FD-2000/FD-4000 or CMD HD"
+#elif defined HDCOPY
+#define HD 1
+#define WITH_HD
 #define DRIVE_NAME "CMD HD"
 #else
-#define DRIVE_ID "CMD FD"
+#define HD 0
 #define DRIVE_NAME "CMD FD-2000/FD-4000"
 #endif
+#define DRIVE_ID (HD ? "CMD HD" : "CMD FD")
 #define BLOCK   256
 #ifdef _WIN32
 #define SEP "\\"
@@ -63,7 +72,7 @@ static void (__cdecl *p_iec_rel)(HANDLE, int);
 static int  (__cdecl *p_s2r)(HANDLE, u8 *, unsigned);
 static int  (__cdecl *p_s2w)(HANDLE, const u8 *, unsigned);
 #include "turbo_inc.h"
-#ifdef HDCOPY
+#ifdef WITH_HD
 #include "turbohd_inc.h"
 static int hd_write;        /* 1 = load the variant of the fast loader that can write */
 #endif
@@ -137,6 +146,9 @@ static void check_drive(void)
     MUST(drain());
     mem_read(0xFEA0, id, 6);
     MUST(drain());
+#ifdef ANYDRIVE
+    is_hd = !memcmp(id, "CMD HD", 6);
+#endif
     if (!memcmp(id, DRIVE_ID, 6)) return;
     for (i = 0; i < 6; i++) if (id[i] < 32 || id[i] > 126) id[i] = '.';
     ntrace = 0;
@@ -269,16 +281,12 @@ static int part_info(int nr, Part *p)
     u8 q[5] = { 'G', '-', 'P', 0, 13 }, r[64]; int n = 0, i;
     int len = 5;
     q[3] = (u8)nr;
-#ifdef HDCOPY
-    if (nr == 255) { q[3] = 13; len = 4; }      /* no number = current partition */
-#endif
+    if (HD && nr == 255) { q[3] = 13; len = 4; }        /* no number = current partition */
     for (i = 0; i < 4; i++) {
         if (i && drain() < 0) return -1;
         if (send_data(15, q, len) < 0) return -1;
         n = receive(15, r, sizeof r);
-#ifdef HDCOPY
-        if (n >= 30 && !r[0] && nr != 255) { memset(p, 0, sizeof *p); return 0; }     /* unused number */
-#endif
+        if (HD && n >= 30 && !r[0] && nr != 255) { memset(p, 0, sizeof *p); return 0; }       /* unused number */
         if (n >= 30 && (r[0] <= 7 || r[0] == 255) && (nr == 255 || r[2] == nr)) break;
     }
     if (i == 4) return fail("No valid reply to G-P (not a CMD drive?)");
@@ -300,7 +308,7 @@ static void select_part(int nr)
         MUST(command("CP%d", nr));
         if (current_part() != nr) die("Cannot select partition %d", nr);
     }
-#ifdef HDCOPY
+#ifdef WITH_HD
     {   /* An error message is no obstacle: a damaged or empty partition can be written, too, and
          * unreadable blocks are reported when they are read. */
         int rc = command("I");
@@ -888,14 +896,15 @@ static void turbo_start(void)
     mem_read(0xFEA0, id, 6);
     if (memcmp(id, DRIVE_ID, 6)) die("serial2 needs a " DRIVE_NAME " drive");
     close_channel(); table_open();
-#ifdef HDCOPY
-#define T(b) if (tbuf == b) { c = hd_write ? hdw_##b : hd_##b; len = hd_write ? sizeof hdw_##b : sizeof hd_##b; }
+#ifdef WITH_HD
+#define T(b) if (tbuf == b) { c = !HD ? turbo_##b : hd_write ? hdw_##b : hd_##b; \
+                              len = !HD ? sizeof turbo_##b : hd_write ? sizeof hdw_##b : sizeof hd_##b; }
 #else
 #define T(b) if (tbuf == b) { c = turbo_##b; len = sizeof turbo_##b; }
 #endif
     T(20) else T(16) else T(12) else T(8) else die("Fast loader: unexpected buffer %d", tbuf);
-#ifdef HDCOPY
-    {   /* keep the state of the other two output bits of the serial port */
+#ifdef WITH_HD
+    if (HD) {   /* keep the state of the other two output bits of the serial port */
         static u8 code[0x300]; u8 port; unsigned i;
         mem_read(0x8000, &port, 1); memcpy(code, c, len); c = code;
         if (hd_write) for (i = 0; i < sizeof hdw_base / sizeof *hdw_base; i++) code[hdw_base[i]] |= port & 0x60;
