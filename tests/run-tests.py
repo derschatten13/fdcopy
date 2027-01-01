@@ -162,8 +162,11 @@ def main():
         ok = ok and rc == 0 and "YES" not in out
         put(bytes(len(before)))
         rc, out = run(os.path.join(tmp, "1581.d4m"), "8", yes=False)
-        ok = ok and rc == 0 and "YES" not in out
-        report("asks before overwriting, but not for empty disks", ok)
+        rc2, out2 = run("-t", "edn", "8", "X", prog=fmt, yes=False)
+        ok = ok and (rc, rc2) == (1, 1) and "cannot read" in out and "cannot read" in out2 and open(disk, "rb").read() == bytes(len(before))
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", answer="YES\n", yes=False)
+        ok = ok and rc == 0 and "Verify OK" in out
+        report("asks before overwriting and formatting", ok)
         for typ, size, parts in (("dd8", 829440, 1), ("ddn", 829440, 1), ("hd8", 1658880, 2), ("hdn", 1658880, 1),
                                  ("ed8", 3317760, 4), ("edn", 3317760, 1), ("81", 819200, 2)):
             put(bytes(size))

@@ -17,8 +17,8 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 
 > **Achtung:** Beim Schreiben eines Images geht der alte Inhalt der Diskette verloren. Alle Programme fragen nach, bevor
 > sie vorhandene Daten überschreiben oder löschen, und machen nur mit der Eingabe `YES` weiter. Mit `--yes` (oder `-y`)
-> entfällt die Rückfrage, zum Beispiel für Batch-Dateien. Unformatierte Disketten werden ohne Rückfrage formatiert.
-> Wichtige Disketten am besten mit dem Schreibschutz sichern.
+> entfällt die Rückfrage, zum Beispiel für Batch-Dateien. Auch bei scheinbar
+> unformatierten Disketten wird gefragt, denn das Laufwerk erkennt eine Diskette nicht immer beim ersten Mal. Wichtige Disketten am besten mit dem Schreibschutz sichern.
 
 ## Voraussetzungen
 
@@ -138,7 +138,7 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 
 | Diskette | Was passiert |
 |---|---|
-| unformatiert | wird formatiert, dann beschrieben |
+| unformatiert | **fragt nach**, formatiert und schreibt dann |
 | als andere Sorte formatiert (z. B. ED-Diskette bei einem `.d81`) | Abbruch, nichts wird verändert |
 | richtige Sorte, aber andere Partitionen als im Image (Nummer, Typ oder Größe) | **fragt nach**, formatiert und schreibt dann |
 | gleiche Partitionen wie im Image | **fragt nach** und schreibt dann |
@@ -182,7 +182,7 @@ fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
 |---|---|
 | `-t`, `--type=TYP` | Format, siehe oben (muss angegeben werden) |
 | `-f`, `--force` | Sorte der eingelegten Diskette nicht prüfen |
-| `-y`, `--yes` | formatierte Disketten ohne Rückfrage neu formatieren |
+| `-y`, `--yes` | ohne Rückfrage formatieren |
 | `-q`, `--quiet` | nur Fehler anzeigen |
 | `-@`, `--adapter=plugin:bus` | OpenCBM-Plugin und Bus auswählen |
 | `-L`, `--library=PATH` | diese `opencbm.dll` benutzen |
@@ -191,7 +191,7 @@ fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
 Die ID nach dem Komma kann entfallen.
 
 Dabei wird die ganze Diskette gelöscht. Ist sie schon als andere Sorte (DD, HD, ED) formatiert, bricht fdformat ab,
-außer mit `--force`. Vor dem Löschen einer formatierten Diskette fragt es nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
+außer mit `--force`. Vor dem Formatieren fragt es nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
 
 `cbmformat` und `cbmforng` von OpenCBM sind nur für die 1541 und dürfen nicht mit FD-Laufwerken benutzt werden.
 

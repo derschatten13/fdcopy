@@ -29,7 +29,7 @@ static void usage(FILE *f)
 "Usage: fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]\n"
 "Format a disk in a CMD FD-2000/FD-4000\n"
 "\n"
-"All data on the disk is erased. If it is already formatted, fdformat asks before.\n"
+"All data on the disk is erased. fdformat asks before.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -98,7 +98,7 @@ int main(int argc, char **argv)
             ntrace = 0, die("Wrong type of disk or wrong format: %s needs %s, but the disk is formatted as %s.\n"
                 "Nothing was changed. If the disk itself is the right type, use --force to reformat it.", TYPES[type].name, kind_name(TYPES[type].kind), kind_name(k));
     }
-    if (stop || (k && !confirm("ALL DATA on this disk will be lost."))) { printf("Aborted, nothing changed.\n"); finish(1); }
+    if (!confirm(FORMAT_QUESTION(k))) { printf("Aborted, nothing changed.\n"); finish(1); }
     printf("Formatting as %s (%s) ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);
     len = new_command(cmd, 0, (const u8 *)name, TYPES[type].name);
     format_command(cmd, len);

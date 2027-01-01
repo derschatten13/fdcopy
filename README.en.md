@@ -17,7 +17,7 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 
 > **Warning:** writing an image replaces the old contents of the disk. All programs ask before they overwrite or delete
 > existing data and only continue after the input `YES`. `--yes` (or `-y`) skips the question, for example in batch files.
-> Unformatted disks are formatted without asking. Write-protect disks you care about.
+> They also ask if a disk seems to be unformatted, because the drive does not always recognize a disk at once. Write-protect disks you care about.
 
 ## Requirements
 
@@ -136,7 +136,7 @@ Note that `-d` and `-i` have a different meaning than in `d64copy`.
 
 | Disk | Action |
 |---|---|
-| unformatted | formatted, then written |
+| unformatted | **asks**, then formats and writes |
 | formatted as another type (e.g. an ED disk for a `.d81` image) | refused, nothing is changed |
 | right type, but other partitions than the image (number, type or size) | **asks**, then formats and writes |
 | partitions match the image | **asks**, then writes |
@@ -179,7 +179,7 @@ fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
 |---|---|
 | `-t`, `--type=TYPE` | format, see above (required) |
 | `-f`, `--force` | do not check the type of the inserted disk |
-| `-y`, `--yes` | reformat formatted disks without asking |
+| `-y`, `--yes` | format without asking |
 | `-q`, `--quiet` | show errors only |
 | `-@`, `--adapter=plugin:bus` | OpenCBM plugin and bus to use |
 | `-L`, `--library=PATH` | use this `opencbm.dll` |
@@ -188,7 +188,7 @@ fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
 The ID after the comma is optional.
 
 All data on the disk is erased. If the disk is already formatted as another type (DD, HD, ED), fdformat refuses to
-format it unless `--force` is given. It asks before erasing a formatted disk. For other partition layouts use the CMD FD-TOOLS.
+format it unless `--force` is given. It asks before formatting. For other partition layouts use the CMD FD-TOOLS.
 
 `cbmformat` and `cbmforng` from OpenCBM are for the 1541 only and must not be used with FD drives.
 

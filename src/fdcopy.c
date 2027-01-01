@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.22"
+#define VERSION "2.23"
 /* HD: the drive is a CMD HD. fdcopy and fdformat only accept an FD, hdcopy only an HD; with ANYDRIVE
  * defined (cmdread, cmdwrite), check_drive() detects the drive. */
 #if defined ANYDRIVE
@@ -1206,9 +1206,10 @@ static long compare(const u8 *d, const Part *p, const Part *q, int n, u8 **use, 
     return wrong;
 }
 
-/* All programs ask before existing data gets lost, unless --yes is given. The question goes to stderr,
+/* All programs ask before existing data could get lost, unless --yes is given. The question goes to stderr,
  * so that it is also visible with --quiet. */
 static int yes;
+#define FORMAT_QUESTION(k) ((k) ? "ALL DATA on this disk will be lost." : "If there is data on this disk that the drive cannot read at the moment, it will be lost.")
 static int confirm(const char *what)
 {
     char line[32];
@@ -1256,8 +1257,8 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
                     kind_name(want), kind_name(k));
         }
         if (probe) { printf("Dry run: nothing was written.\n"); return 0; }
-        if (k && !confirm("ALL DATA on this disk will be lost.")) { printf("Aborted, nothing written.\n"); return 1; }
-        if (stop) { printf("Aborted, nothing written.\n"); return 1; }
+        /* A real FD-4000 once reported a formatted disk as not formatted, so ask in any case */
+        if (!confirm(FORMAT_QUESTION(k))) { printf("Aborted, nothing written.\n"); return 1; }
         format_disk(p, n, m81);
         disk(&f81, dk, &nd, 0);
     }
@@ -1486,7 +1487,7 @@ static void usage(FILE *f)
 "\n"
 "SOURCE and TARGET are an image file and a device number (4-30), in either order.\n"
 "An unformatted disk is formatted automatically, and also a disk of the right type with\n"
-"another layout than the image. fdcopy asks before existing data is overwritten.\n"
+"another layout than the image. fdcopy asks before it writes.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -1515,7 +1516,7 @@ CREATE_HELP("fdcopy")
 "  -f, --format              always format the disk before writing, without checking\n"
 "                            the type of the inserted disk\n"
 "  -N, --no-verify           do not verify after writing\n"
-"  -y, --yes                 do not ask before existing data is overwritten\n"
+"  -y, --yes                 do not ask before writing\n"
 "  -d, --dry-run             check everything, but do not write\n"
 "  -I, --ignore-errors       replace unreadable blocks by empty ones when reading\n"
 "\n"
