@@ -60,13 +60,6 @@ static void look(int nr, const char *dir)
 }
 static void leave(void) { if (turbo) turbo_end(1, 0); else close_channel(); }
 
-static int confirm(const char *what)
-{
-    char line[32];
-    printf("%s Type \"YES\" to continue: ", what); fflush(stdout);
-    return fgets(line, sizeof line, stdin) && !strcmp(strtok(line, "\r\n") ? line : "", "YES");
-}
-
 /* After CLOSE, SCRATCH, RENAME and MD the DOS updates BAM and directory. A real CMD HD got stuck when
  * it was asked for the status at once, so leave it alone for a while. */
 static void settle(void) { Sleep(1500); }
@@ -520,6 +513,7 @@ static void wusage(FILE *f)
 "  -F, --fast                write with the fast loader instead of the DOS (experimental)\n"
 "  -D, --delete              delete files; NAME may contain * and ?; asks before\n"
 "  -M, --mkdir               create a subdirectory in a Native partition\n"
+"  -y, --yes                 do not ask before replacing or deleting files\n"
 "  -t, --transfer=TRANSFER   auto or serial2 (fast loader for reading, default), original\n"
 "  -r, --retry-count=COUNT   set retry count for reading (default 3)\n"
 "  -L, --library=PATH        use this opencbm.dll\n"
@@ -535,12 +529,12 @@ int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"no-progress", 0, 0, 'n'}, {"partition", 1, 0, 'p'},
-        {"name", 1, 0, 'N'}, {"replace", 0, 0, 'R'}, {"fast", 0, 0, 'F'}, {"delete", 0, 0, 'D'}, {"mkdir", 0, 0, 'M'},
+        {"name", 1, 0, 'N'}, {"replace", 0, 0, 'R'}, {"fast", 0, 0, 'F'}, {"yes", 0, 0, 'y'}, {"delete", 0, 0, 'D'}, {"mkdir", 0, 0, 'M'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL, *name = NULL, *dir = ""; static Job jobs[MAXFILES]; static char arg[256];
     size_t l; int o, nr = 0, n, i, mode = 0, replace = 0, fast = 0, nj = 0, old, rc, d;
     if (argc < 2) { wusage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:np:N:RFDMt:r:L:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:np:N:RFDMyt:r:L:", lo, NULL)) != -1) switch (o) {
         case 'h': wusage(stdout); return 0;
         case 'V': printf(PROG " " RVERSION "\n"); return 0;
         case '@': adapter = optarg; break;
@@ -549,6 +543,7 @@ int main(int argc, char **argv)
         case 'N': name = optarg; break;
         case 'R': replace = 1; break;
         case 'F': fast = 1; break;
+        case 'y': yes = 1; break;
         case 'D': case 'M': if (mode && mode != o) die("Only one of --delete and --mkdir can be used"); mode = o; break;
         case 't':
             l = strlen(optarg);

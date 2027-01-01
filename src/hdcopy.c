@@ -12,7 +12,7 @@
 #define HDCOPY
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define HDVERSION "0.11"
+#define HDVERSION "0.12"
 
 static const char *hd_type(int t)
 { return t == 5 ? "81 CP/M" : t == 6 ? "Printer" : t == 7 ? "Foreign" : t == 255 ? "System" : tname(t); }
@@ -185,7 +185,7 @@ static void hd_block0(const Part *p, const u8 *d, u8 *x)
 #define UNFINISHED "\nThe contents of partition %d are incomplete now. Please write the image again."
 static int hd_copy(const char *path, int nr, int check)
 {
-    Part p; u8 *d, next[BLOCK], x[BLOCK]; long cnt, b = 0, size; int m, i, e, t, s, rc; double u1, d1; FILE *f; char line[32];
+    Part p; u8 *d, next[BLOCK], x[BLOCK]; long cnt, b = 0, size; int m, i, e, t, s, rc; double u1, d1; FILE *f;
     if (!(f = fopen(path, "rb"))) ntrace = 0, die("Cannot open %s", path);
     cnt = hd_select(nr, path, &p);
     fseek(f, 0, SEEK_END); size = ftell(f); rewind(f);
@@ -194,9 +194,8 @@ static int hd_copy(const char *path, int nr, int check)
     fclose(f);
     if (check) { rc = hd_compare(&p, d) ? 1 : 0; restore(hd_old); return rc; }
 
-    printf("\nALL DATA in this partition of the hard drive will be OVERWRITTEN with:\n  %s\n"
-           "Type \"YES\" to write: ", path); fflush(stdout);
-    if (!fgets(line, sizeof line, stdin) || strcmp(strtok(line, "\r\n") ? line : "", "YES")) {
+    printf("\nALL DATA in this partition of the hard drive will be OVERWRITTEN with:\n  %s\n", path);
+    if (!confirm("This cannot be undone.")) {
         printf("Aborted, nothing changed.\n"); return 1; }
 
     if (turbo) {
@@ -312,7 +311,7 @@ static void hd_usage(FILE *f)
 "Copy partitions of a CMD HD to .d64/.d71/.d81/.dnp disk images and vice versa\n"
 "\n"
 "An image can only be written to an existing partition of the same type and size.\n"
-"All data in this partition is overwritten; hdcopy always asks before.\n"
+"All data in this partition is overwritten; hdcopy asks before, unless --yes is given.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -328,6 +327,7 @@ CREATE_HELP("hdcopy")
 "  -U, --unpark              start the hard drive again after --park\n"
 "  -c, --check               compare a partition with an image, do not write\n"
 "  -p, --partition=N         partition to read, write or check (1-254)\n"
+"  -y, --yes                 do not ask before overwriting\n"
 "  -a, --all                 save all partitions to a folder; images that already\n"
 "                            exist there are skipped\n"
 "  -t, --transfer=TRANSFER   set transfermode; valid modes:\n"
@@ -355,13 +355,13 @@ int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
-        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'},
+        {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"speed-test", 0, 0, 'S'}, {"all", 0, 0, 'a'}, {"yes", 0, 0, 'y'},
         {"create", 0, 0, 'C'}, {"park", 0, 0, 'P'}, {"check", 0, 0, 'c'}, {"unpark", 0, 0, 'U'}, {"partition", 1, 0, 'p'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"ignore-errors", 0, 0, 'I'},
         {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL; size_t l; int o, mode = 0, quiet = 0, ign = 0, nr = 0, all = 0, check = 0, create = 0, writing, n, rc;
     if (argc < 2) { hd_usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qniSPUCcap:t:r:IL:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qniSPUCcayp:t:r:IL:", lo, NULL)) != -1) switch (o) {
         case 'h': hd_usage(stdout); return 0;
         case 'V': printf("hdcopy %s\n", HDVERSION); return 0;
         case '@': adapter = optarg; break;
@@ -370,6 +370,7 @@ int main(int argc, char **argv)
         case 'i': case 'S': case 'P': case 'U':
             if (mode && mode != o) die("Only one of --info, --speed-test, --park and --unpark can be used"); mode = o; break;
         case 'a': all = 1; break;
+        case 'y': yes = 1; break;
         case 'c': check = 1; break;
         case 'C': create = 1; break;
         case 'p': nr = (int)number(optarg, 1, 254, "--partition"); break;

@@ -107,9 +107,9 @@ def main():
         subprocess.check_call(["gcc", "-O1", "-w", "-shared", "-fPIC", "-Wl,-Bsymbolic", "-o", lib,
                                os.path.join(here, "fake_opencbm.c")])
 
-        def run(*args, prog=None, answer="", **env):
+        def run(*args, prog=None, answer="", yes=True, **env):
             e = dict(os.environ, FAKE_IMG=disk, ASAN_OPTIONS="detect_leaks=0", **{k: str(v) for k, v in env.items()})
-            p = subprocess.run([prog or exe, *([] if prog else ["-n"]), "-L", lib, *args], env=e, input=answer.encode(), stdout=subprocess.PIPE,
+            p = subprocess.run([prog or exe, *([] if prog else ["-n"]), *(["-y"] if yes and prog in (None, fmt) else []), "-L", lib, *args], env=e, input=answer.encode(), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, timeout=300)
             return p.returncode, p.stdout.decode("latin-1")
 
@@ -142,16 +142,28 @@ def main():
         before = open(disk, "rb").read()
         rc, out = run("-d", os.path.join(tmp, "1581.d4m"), "8")
         report("dry run writes nothing", rc == 0 and open(disk, "rb").read() == before)
-        rc, out = run(os.path.join(tmp, "1581.d4m"), "8")
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", yes=False)
         report("asks before reformatting, default is no", rc == 1 and open(disk, "rb").read() == before)
-        rc, out = run(os.path.join(tmp, "native.d2m"), "8", answer="YES\n")
+        rc, out = run(os.path.join(tmp, "native.d2m"), "8", answer="YES\n", yes=False)
         report("wrong type of disk is refused", rc == 2 and "Wrong type" in out and open(disk, "rb").read() == before)
         rc, out = run("-t", "HDN", "8", "test", prog=fmt)
         report("fdformat refuses the wrong type of disk", rc == 2 and "Wrong type" in out and open(disk, "rb").read() == before)
-        rc, out = run("-a", "-t", "ed8", "8", "test", prog=fmt)
-        report("fdformat --ask, default is no", rc == 1 and open(disk, "rb").read() == before)
-        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", answer="YES\n")
+        rc, out = run("-t", "ed8", "8", "test", prog=fmt, yes=False)
+        report("fdformat asks before formatting", rc == 1 and open(disk, "rb").read() == before)
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", answer="YES\n", yes=False)
         report("reformats after confirmation", rc == 0 and "Verify OK" in out)
+        before = open(disk, "rb").read()
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", yes=False)
+        rc2, out2 = run("-q", "-f", os.path.join(tmp, "1581.d4m"), "8", yes=False)
+        ok = (rc, rc2) == (1, 1) and "will be lost" in out and "will be lost" in out2 and open(disk, "rb").read() == before
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", answer="YES\n", yes=False)
+        ok = ok and rc == 0 and "Verify OK" in out
+        rc, out = run("-c", os.path.join(tmp, "1581.d4m"), "8", yes=False)
+        ok = ok and rc == 0 and "YES" not in out
+        put(bytes(len(before)))
+        rc, out = run(os.path.join(tmp, "1581.d4m"), "8", yes=False)
+        ok = ok and rc == 0 and "YES" not in out
+        report("asks before overwriting, but not for empty disks", ok)
         for typ, size, parts in (("dd8", 829440, 1), ("ddn", 829440, 1), ("hd8", 1658880, 2), ("hdn", 1658880, 1),
                                  ("ed8", 3317760, 4), ("edn", 3317760, 1), ("81", 819200, 2)):
             put(bytes(size))
@@ -262,6 +274,8 @@ def main():
         put(data)
         rc, out = run("-c", "-p", "6", img, "8", prog=hd, FAKE_ID="CMD HD")
         report("hdcopy --check finds differences", rc == 1 and "blocks are different" in out)
+        rc, out = run("-y", "-p", "6", img, "8", prog=hd, FAKE_ID="CMD HD")
+        report("hdcopy --yes writes without asking", rc == 0 and "YES" not in out)
         cpm = image("d4m", [(1, 2, 0, 342), (2, 3, 342, 684), (5, 1, 1026, 1280), (6, 5, 2306, 1600)], random.Random(5))[0]
         ok = True
         for lost, code in ((0, 0), (1, 0), (2, 1)):
@@ -599,7 +613,8 @@ def main():
         rc, _ = run("-C", "TEST", os.path.join(tmp, "whole2.d81"))
         put(open(os.path.join(tmp, "whole2.d81"), "rb").read())
         rc, out = run(*[os.path.join(pc, n) for n in local], "8", prog=writers["cmdwrite"])
-        ok = rc == 0 and back("cmdread", 0, "") == wanted
+        rc2, out2 = run("-y", "-R", os.path.join(pc, "one.prg"), "8", prog=writers["cmdwrite"])
+        ok = rc == rc2 == 0 and "YES" not in out2 and "replaced" in out2 and back("cmdread", 0, "") == wanted
         now = open(disk, "rb").read()
         for args in ((os.path.join(pc, "one.prg"),), ("8",), ("8", os.path.join(pc, "one.prg")), ("-D", "8", ""), (os.path.join(pc, "one.prg"), "8", "NODIR"),
                      ("--name=A:B", os.path.join(pc, "one.prg"), "8"), ("--name=THIS NAME IS TOO LONG", os.path.join(pc, "one.prg"), "8"), (os.path.join(pc, "nofile"), "8")):

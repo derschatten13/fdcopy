@@ -15,9 +15,10 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - Enthält **`hdcopy`** zum Sichern und Beschreiben der Partitionen einer **CMD HD** (experimentell).
 - Enthält **`cmdread`** und **`cmdwrite`** zum Kopieren einzelner Dateien, für FD und HD.
 
-> **Achtung:** Eine Diskette mit passender Aufteilung wird beim Schreiben **ohne Rückfrage** überschrieben. Mit
-> `--ask` fragt das Programm vorher nach. Wichtige Disketten am besten mit dem Schreibschutz sichern. `fdformat`
-> löscht die Diskette ohne Rückfrage.
+> **Achtung:** Beim Schreiben eines Images geht der alte Inhalt der Diskette verloren. Alle Programme fragen nach, bevor
+> sie vorhandene Daten überschreiben oder löschen, und machen nur mit der Eingabe `YES` weiter. Mit `--yes` (oder `-y`)
+> entfällt die Rückfrage, zum Beispiel für Batch-Dateien. Unformatierte Disketten werden ohne Rückfrage formatiert.
+> Wichtige Disketten am besten mit dem Schreibschutz sichern.
 
 ## Voraussetzungen
 
@@ -51,8 +52,8 @@ Anführungszeichen.
 fdcopy "Mein Spiel.d2m" 12            HD-Image auf Diskette schreiben und prüfen
 fdcopy "Mein Spiel.d4m" 12            ED-Image schreiben (nur FD-4000)
 fdcopy disk1.d81 12                   D81 auf eine DD-Diskette schreiben
-fdcopy --ask spiel.d2m 12             vor dem Überschreiben nachfragen
-fdcopy --format spiel.d2m 12          Diskette immer zuerst neu formatieren, ohne Rückfrage
+fdcopy --yes spiel.d2m 12             ohne Rückfrage überschreiben
+fdcopy --format spiel.d2m 12          Diskette immer zuerst neu formatieren
 fdcopy --dry-run spiel.d2m 12         nur nachsehen, was passieren würde
 ```
 
@@ -121,9 +122,9 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | `-t`, `--transfer=MODE` | `auto` (Standard, wie `serial2`), `serial2`/`s2` (Schnelllader), `original` (langsames Standardprotokoll) |
 | `-r`, `--retry-count=COUNT` | Anzahl der Versuche (Standard 3) |
 | `-b`, `--bam-only` | nur belegte Blöcke schreiben, siehe unten |
-| `-f`, `--format` | vor dem Schreiben immer formatieren, ohne Rückfrage und ohne Prüfung der Diskettensorte |
+| `-f`, `--format` | vor dem Schreiben immer formatieren, ohne Prüfung der Diskettensorte |
 | `-N`, `--no-verify` | nach dem Schreiben nicht prüfen |
-| `-a`, `--ask` | vor dem Schreiben nachfragen |
+| `-y`, `--yes` | vorhandene Daten ohne Rückfrage überschreiben |
 | `-d`, `--dry-run` | alles prüfen, aber nichts schreiben |
 | `-I`, `--ignore-errors` | beim Lesen unlesbare Blöcke durch leere ersetzen |
 | `-p`, `--partition=N` | nur Partition N des Images schreiben oder prüfen |
@@ -140,7 +141,7 @@ Eines von beiden ist eine Image-Datei, das andere eine Gerätenummer (4-30).
 | unformatiert | wird formatiert, dann beschrieben |
 | als andere Sorte formatiert (z. B. ED-Diskette bei einem `.d81`) | Abbruch, nichts wird verändert |
 | richtige Sorte, aber andere Partitionen als im Image (Nummer, Typ oder Größe) | **fragt nach**, formatiert und schreibt dann |
-| gleiche Partitionen wie im Image | wird direkt beschrieben |
+| gleiche Partitionen wie im Image | **fragt nach** und schreibt dann |
 
 Bei einer unformatierten Diskette lässt sich die Sorte nicht erkennen. Immer die richtige einlegen: DD für `.d1m` und
 `.d81`, HD für `.d2m`, ED für `.d4m`.
@@ -181,7 +182,7 @@ fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
 |---|---|
 | `-t`, `--type=TYP` | Format, siehe oben (muss angegeben werden) |
 | `-f`, `--force` | Sorte der eingelegten Diskette nicht prüfen |
-| `-a`, `--ask` | vor dem Formatieren nachfragen |
+| `-y`, `--yes` | formatierte Disketten ohne Rückfrage neu formatieren |
 | `-q`, `--quiet` | nur Fehler anzeigen |
 | `-@`, `--adapter=plugin:bus` | OpenCBM-Plugin und Bus auswählen |
 | `-L`, `--library=PATH` | diese `opencbm.dll` benutzen |
@@ -190,20 +191,20 @@ fdformat [OPTION]... --type=TYP GERÄT NAME[,ID]
 Die ID nach dem Komma kann entfallen.
 
 Dabei wird die ganze Diskette gelöscht. Ist sie schon als andere Sorte (DD, HD, ED) formatiert, bricht fdformat ab,
-außer mit `--force`. Mit `--ask` fragt es vorher nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
+außer mit `--force`. Vor dem Löschen einer formatierten Diskette fragt es nach. Für andere Aufteilungen gibt es die CMD FD-Tools.
 
 `cbmformat` und `cbmforng` von OpenCBM sind nur für die 1541 und dürfen nicht mit FD-Laufwerken benutzt werden.
 
 ### Rückgabewerte
 
-`0` Erfolg, `1` Unterschiede oder unlesbare Blöcke (oder bei `--ask` nicht bestätigt), `2` Fehler, `3` abgebrochen,
+`0` Erfolg, `1` Unterschiede oder unlesbare Blöcke (oder Rückfrage nicht bestätigt), `2` Fehler, `3` abgebrochen,
 `4` Laufwerk antwortet nicht mehr.
 
 ## hdcopy: CMD HD (experimentell)
 
 `hdcopy` kopiert Partitionen einer **CMD HD** als Image auf den PC und zurück. Es benutzt denselben Schnelllader.
 
-> **Achtung:** Beim Schreiben wird der ganze Inhalt der gewählten Partition ersetzt. `hdcopy` fragt immer nach. Vorher
+> **Achtung:** Beim Schreiben wird der ganze Inhalt der gewählten Partition ersetzt. `hdcopy` fragt vorher nach, außer mit `--yes`. Vorher
 > unbedingt mit `--all` eine Sicherung machen.
 
 | Aufgabe | Befehl |
@@ -283,13 +284,13 @@ welches Laufwerk angeschlossen ist.
 - **Namen** werden beim Schreiben in Großbuchstaben umgewandelt und haben höchstens 16 Zeichen. `*` und `?` sind
   Platzhalter. Für einen Schrägstrich in einem Dateinamen `?` benutzen.
 - **Sicherheit:** Vorhandene Dateien werden weder am PC noch auf dem Laufwerk einfach überschrieben. `--replace` und
-  `--delete` fragen nach. Jede geschriebene Datei wird zurückgelesen und verglichen, und beim Ersetzen wird die alte erst
+  `--delete` fragen nach, außer mit `--yes`. Jede geschriebene Datei wird zurückgelesen und verglichen, und beim Ersetzen wird die alte erst
   danach gelöscht.
 - **Tempo:** Lesen mit dem Schnelllader 5 bis 6 KB/s, Schreiben 0,7 bis 0,9 KB/s. Beim Schreiben verwaltet das DOS des
   Laufwerks alles selbst. Für viele Dateien ist ein ganzes Image mit `fdcopy` oder `hdcopy` schneller.
 - **`--fast`** (experimentell) schreibt mit dem Schnelllader direkt auf die Blöcke statt über das DOS des Laufwerks. Zuerst kommen die Daten in
-  freie Blöcke und werden verglichen, danach BAM und Verzeichnis. Bei einem Fehler stellt `cmdwrite` den alten Stand wieder her
-  oder bittet um ein Validate. Tempo mit Vergleich: 1,3 bis 2,4 KB/s, also etwa zwei- bis dreimal so
+  freie Blöcke und werden geprüft, danach BAM und Verzeichnis. Bei einem Fehler stellt `cmdwrite` den alten Stand wieder her
+  oder bittet um ein Validate. Tempo mit Prüfung: 1,5 bis 3,2 KB/s, also etwa zwei- bis viermal so
   schnell. Datum und Uhrzeit der Datei bleiben leer.
 - **Unfertige Dateien** (im Verzeichnis mit `*`) löscht `cmdwrite` nicht. Hier hilft das Validate des DOS, zum Beispiel
   `cbmctrl command 13 "V8"` für Partition 8. Danach warten, bis die LED des Laufwerks aus ist. Das kann einige Minuten

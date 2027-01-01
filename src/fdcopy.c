@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "2.21"
+#define VERSION "2.22"
 /* HD: the drive is a CMD HD. fdcopy and fdformat only accept an FD, hdcopy only an HD; with ANYDRIVE
  * defined (cmdread, cmdwrite), check_drive() detects the drive. */
 #if defined ANYDRIVE
@@ -101,8 +101,8 @@ static void show_trace(void)
     for (; i < ntrace; i++) fprintf(stderr, "  %s\n", trace[i % 16]);
 }
 
-/* The first Ctrl+C ends gracefully, the second one immediately (if the drive hangs) */
-/* Hide the cursor while a progress line is updated, otherwise it jumps around */
+/* The cursor would jump around in the progress lines: it is hidden from drive_open() until the program
+ * ends (every way out calls cursor(1)) and only shown while the user is asked, see read_line() */
 static int cursor_hidden;
 static void cursor(int show)
 {
@@ -111,6 +111,10 @@ static void cursor(int show)
     ci.bVisible = show; SetConsoleCursorInfo(h, &ci); cursor_hidden = !show;
 }
 
+static char *read_line(char *line, int size)
+{ char *r; cursor(1); r = fgets(line, size, stdin); cursor(0); return r; }
+
+/* The first Ctrl+C ends gracefully, the second one immediately (if the drive hangs) */
 static BOOL WINAPI on_ctrl(DWORD t) { (void)t; if (stop) { cursor(1); ExitProcess(3); } stop = 1; return TRUE; }
 
 static volatile LONG guard_rc = -1;
@@ -162,6 +166,7 @@ static void check_drive(void)
 static void drive_open(const char *dll)
 {
     char path[MAX_PATH], dir[MAX_PATH], *s; HMODULE m; DWORD n;
+    cursor(0);
     if (dll) { n = GetFullPathNameA(dll, sizeof path, path, NULL);
                if (!n || n >= sizeof path) die("Invalid DLL path"); }
     else { const char *pf = getenv("ProgramFiles");
@@ -482,7 +487,7 @@ static void progress(const char *what, int nr, long i, long n)     /* i = blocks
 {
     DWORD now = GetTickCount(); long rest; char bar[BAR + 1]; int k;
     if (no_progress) return;
-    if (!i) { t0 = now; tlast = now; cursor(0); return; }
+    if (!i) { t0 = now; tlast = now; return; }
     if (now - tlast < 500 && i != n) return;
     tlast = now;
     rest = (long)((double)(now - t0) / i * (n - i) / 1000);
@@ -493,7 +498,6 @@ static void progress(const char *what, int nr, long i, long n)     /* i = blocks
     if (i == n) printf("\r%78s\r  Partition %d %s: %ld blocks in %ld:%02ld\n", "",
                        nr, what, n, (long)(now - t0) / 60000, (long)(now - t0) / 1000 % 60);
     fflush(stdout);
-    if (i == n) cursor(1);
 }
 
 static void info_usage(const Part *p, int n, const u8 *d)
@@ -619,11 +623,11 @@ static void clock_start(void)
 {
     clock_t0 = GetTickCount();
     if (no_progress) return;
-    cursor(0); clock_on = clock_busy = 1;
+    clock_on = clock_busy = 1;
     CreateThread(NULL, 0, clock_run, NULL, 0, NULL);
 }
 static void clock_stop(void)
-{ int k; clock_on = 0; for (k = 0; k < 100 && clock_busy; k++) Sleep(10); cursor(1); }
+{ int k; clock_on = 0; for (k = 0; k < 100 && clock_busy; k++) Sleep(10); }
 
 static void long_command(const u8 *cmd, int n, const char *what);
 /* Format with time display; returns after the drive has reported success */
@@ -1169,7 +1173,7 @@ static void format_disk(const Part *p, int n, const Fmt *m)
         if (nd == n && same_layout(p, n, dk, nd)) break;
         if (tries == 3 || stop) die("The drive does not accept the new partition table");
         printf("Please remove the disk, reinsert it and press Enter: "); fflush(stdout);
-        if (!fgets(line, sizeof line, stdin)) die("Aborted");
+        if (!read_line(line, sizeof line)) die("Aborted");
     }
     for (i = 0; i < n; i++) {     /* empty directory, so that the drive accepts the partition */
         len = new_command(c, p[i].nr, p[i].name, NULL);
@@ -1202,13 +1206,15 @@ static long compare(const u8 *d, const Part *p, const Part *q, int n, u8 **use, 
     return wrong;
 }
 
-static int ask;              /* --ask: require YES before writing */
-static int confirm_ok(void)
+/* All programs ask before existing data gets lost, unless --yes is given. The question goes to stderr,
+ * so that it is also visible with --quiet. */
+static int yes;
+static int confirm(const char *what)
 {
     char line[32];
-    if (!ask) return !stop;
-    fprintf(stderr, "Type \"YES\" to write: "); fflush(stdout);
-    if (!fgets(line, sizeof line, stdin)) return 0;
+    if (yes) return !stop;
+    fflush(stdout); fprintf(stderr, "%s Type \"YES\" to continue: ", what); fflush(stderr);
+    if (!read_line(line, sizeof line)) return 0;
     line[strcspn(line, "\r\n")] = 0;
     return !strcmp(line, "YES") && !stop;
 }
@@ -1248,10 +1254,10 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
                 ntrace = 0, die("Wrong type of disk or wrong format: the image needs %s, but the disk is formatted as %s.\n"
                     "Nothing was changed. If the disk itself is the right type, use --format to reformat it.",
                     kind_name(want), kind_name(k));
-            ask = 1;
         }
         if (probe) { printf("Dry run: nothing was written.\n"); return 0; }
-        if (!confirm_ok()) { printf("Aborted, nothing written.\n"); return 1; }
+        if (k && !confirm("ALL DATA on this disk will be lost.")) { printf("Aborted, nothing written.\n"); return 1; }
+        if (stop) { printf("Aborted, nothing written.\n"); return 1; }
         format_disk(p, n, m81);
         disk(&f81, dk, &nd, 0);
     }
@@ -1293,7 +1299,7 @@ static int do_write(const char *path, const char *dll, int only, int to, long fr
     }
     printf("Pre-check OK.\n");
     if (probe) { restore(old); printf("Dry run: nothing was written.\n"); return 0; }
-    if (!need && !confirm_ok()) { restore(old); printf("Aborted, nothing written.\n"); return 1; }
+    if (!need && !confirm("ALL DATA in these partitions will be lost.")) { restore(old); printf("Aborted, nothing written.\n"); return 1; }
 
     if (!nocheck) drive_verify(0);
     for (i = 0; i < n; i++) {
@@ -1479,10 +1485,8 @@ static void usage(FILE *f)
 "Copy .d1m/.d2m/.d4m/.d81 disk images to a CMD FD-2000/FD-4000 and vice versa\n"
 "\n"
 "SOURCE and TARGET are an image file and a device number (4-30), in either order.\n"
-"An unformatted disk is formatted automatically. If the disk has the right type but\n"
-"another layout than the image, fdcopy asks before formatting it.\n"
-"WARNING: a disk with a matching layout is overwritten WITHOUT asking, unless --ask\n"
-"is given.\n"
+"An unformatted disk is formatted automatically, and also a disk of the right type with\n"
+"another layout than the image. fdcopy asks before existing data is overwritten.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -1508,10 +1512,10 @@ CREATE_HELP("fdcopy")
 "  -b, --bam-only            BAM-only copy; only allocated blocks are written.\n"
 "                            Do not use for disks with data outside the directory\n"
 "                            (see --info). Use with caution.\n"
-"  -f, --format              always format the disk before writing, without asking\n"
-"                            and without checking the type of the inserted disk\n"
+"  -f, --format              always format the disk before writing, without checking\n"
+"                            the type of the inserted disk\n"
 "  -N, --no-verify           do not verify after writing\n"
-"  -a, --ask                 ask before writing\n"
+"  -y, --yes                 do not ask before existing data is overwritten\n"
 "  -d, --dry-run             check everything, but do not write\n"
 "  -I, --ignore-errors       replace unreadable blocks by empty ones when reading\n"
 "\n"
@@ -1531,7 +1535,7 @@ int main(int argc, char **argv)
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
         {"no-progress", 0, 0, 'n'}, {"info", 0, 0, 'i'}, {"check", 0, 0, 'c'}, {"speed-test", 0, 0, 'S'}, {"create", 0, 0, 'C'},
         {"transfer", 1, 0, 't'}, {"retry-count", 1, 0, 'r'}, {"bam-only", 0, 0, 'b'}, {"format", 0, 0, 'f'},
-        {"no-verify", 0, 0, 'N'}, {"ask", 0, 0, 'a'}, {"dry-run", 0, 0, 'd'}, {"ignore-errors", 0, 0, 'I'},
+        {"no-verify", 0, 0, 'N'}, {"ask", 0, 0, 'a'}, {"yes", 0, 0, 'y'}, {"dry-run", 0, 0, 'd'}, {"ignore-errors", 0, 0, 'I'},
         {"partition", 1, 0, 'p'}, {"target-partition", 1, 0, 'P'}, {"resume", 1, 0, 'R'},
         {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL, *a, *b, *img; size_t l;
@@ -1539,7 +1543,7 @@ int main(int argc, char **argv)
     long from = 0;
 
     if (argc < 2) { usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qnicSCt:r:bfNadIp:P:R:L:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qnicSCt:r:bfNaydIp:P:R:L:", lo, NULL)) != -1) switch (o) {
         case 'h': usage(stdout); return 0;
         case 'V': printf("fdcopy %s\n", VERSION); return 0;
         case '@': adapter = optarg; break;
@@ -1559,7 +1563,8 @@ int main(int argc, char **argv)
         case 'b': bam = 1; break;
         case 'f': force = 1; break;
         case 'N': nocheck = 1; break;
-        case 'a': ask = 1; break;
+        case 'a': break;                /* up to 2.21, now the default */
+        case 'y': yes = 1; break;
         case 'd': dry = 1; break;
         case 'I': ign = 1; break;
         case 'p': only = (int)number(optarg, 1, 31, "--partition"); break;
@@ -1579,7 +1584,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "fdcopy: wrong number of arguments\nTry `fdcopy --help' for more information.\n"); return 2; }
     if (n == 2 && is_device(a) == is_device(b)) die("Exactly one of SOURCE and TARGET must be a device number");
     reading = !mode && is_device(a);
-    if ((mode || reading) && (force || nocheck || dry || ask || from)) die("--format, --no-verify, --ask, --dry-run and --resume are for writing only");
+    if ((mode || reading) && (force || nocheck || dry || from)) die("--format, --no-verify, --dry-run and --resume are for writing only");
     if ((mode == 'i' || mode == 'S' || reading) && (only >= 0 || to >= 0 || bam)) die("--partition, --target-partition and --bam-only are for writing and checking only");
     if (mode == 'c' && bam && turbo) die("--check --bam-only needs --transfer=original");
     if (ign && !reading) die("--ignore-errors is for reading only");

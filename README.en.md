@@ -15,8 +15,9 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 - Includes **`hdcopy`** to save and write the partitions of a **CMD HD** (experimental).
 - Includes **`cmdread`** and **`cmdwrite`** to copy single files, for FD and HD.
 
-> **Warning:** when writing, a disk with a matching layout is overwritten **without asking**. Use `--ask` to get a
-> confirmation prompt, and write-protect disks you care about. `fdformat` erases the disk without asking.
+> **Warning:** writing an image replaces the old contents of the disk. All programs ask before they overwrite or delete
+> existing data and only continue after the input `YES`. `--yes` (or `-y`) skips the question, for example in batch files.
+> Unformatted disks are formatted without asking. Write-protect disks you care about.
 
 ## Requirements
 
@@ -49,8 +50,8 @@ fdcopy -S 12
 fdcopy "My Game.d2m" 12               write an HD image to disk and verify it
 fdcopy "My Game.d4m" 12               write an ED image (FD-4000 only)
 fdcopy disk1.d81 12                   write a D81 to a DD disk
-fdcopy --ask game.d2m 12              ask before overwriting
-fdcopy --format game.d2m 12           always format the disk first, without asking
+fdcopy --yes game.d2m 12              overwrite without asking
+fdcopy --format game.d2m 12           always format the disk first
 fdcopy --dry-run game.d2m 12          only show what would happen
 ```
 
@@ -119,9 +120,9 @@ One of `SOURCE` and `TARGET` is an image file, the other one is a device number 
 | `-t`, `--transfer=MODE` | `auto` (default, same as `serial2`), `serial2`/`s2` (fast loader), `original` (slow, standard protocol) |
 | `-r`, `--retry-count=COUNT` | number of retries (default 3) |
 | `-b`, `--bam-only` | write allocated blocks only, see below |
-| `-f`, `--format` | always format before writing, without asking and without checking the disk type |
+| `-f`, `--format` | always format before writing, without checking the disk type |
 | `-N`, `--no-verify` | do not verify after writing |
-| `-a`, `--ask` | ask before writing |
+| `-y`, `--yes` | overwrite existing data without asking |
 | `-d`, `--dry-run` | check everything, but do not write |
 | `-I`, `--ignore-errors` | replace unreadable blocks by empty ones when reading |
 | `-p`, `--partition=N` | write or check only partition N of the image |
@@ -138,7 +139,7 @@ Note that `-d` and `-i` have a different meaning than in `d64copy`.
 | unformatted | formatted, then written |
 | formatted as another type (e.g. an ED disk for a `.d81` image) | refused, nothing is changed |
 | right type, but other partitions than the image (number, type or size) | **asks**, then formats and writes |
-| partitions match the image | written directly |
+| partitions match the image | **asks**, then writes |
 
 The type of an unformatted disk cannot be detected. Always insert the right one: DD for `.d1m` and `.d81`, HD for
 `.d2m`, ED for `.d4m`.
@@ -178,7 +179,7 @@ fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
 |---|---|
 | `-t`, `--type=TYPE` | format, see above (required) |
 | `-f`, `--force` | do not check the type of the inserted disk |
-| `-a`, `--ask` | ask before formatting |
+| `-y`, `--yes` | reformat formatted disks without asking |
 | `-q`, `--quiet` | show errors only |
 | `-@`, `--adapter=plugin:bus` | OpenCBM plugin and bus to use |
 | `-L`, `--library=PATH` | use this `opencbm.dll` |
@@ -187,20 +188,20 @@ fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]
 The ID after the comma is optional.
 
 All data on the disk is erased. If the disk is already formatted as another type (DD, HD, ED), fdformat refuses to
-format it unless `--force` is given. `--ask` asks before formatting. For other partition layouts use the CMD FD-TOOLS.
+format it unless `--force` is given. It asks before erasing a formatted disk. For other partition layouts use the CMD FD-TOOLS.
 
 `cbmformat` and `cbmforng` from OpenCBM are for the 1541 only and must not be used with FD drives.
 
 ### Exit codes
 
-`0` success, `1` differences or unreadable blocks (or not confirmed with `--ask`), `2` error, `3` aborted,
+`0` success, `1` differences or unreadable blocks (or question not confirmed), `2` error, `3` aborted,
 `4` the drive stopped responding.
 
 ## hdcopy: CMD HD (experimental)
 
 `hdcopy` copies partitions of a **CMD HD** to images on the PC and back. It uses the same fast loader.
 
-> **Warning:** writing replaces the complete contents of the selected partition. `hdcopy` always asks before. Make a
+> **Warning:** writing replaces the complete contents of the selected partition. `hdcopy` asks before, unless `--yes` is given. Make a
 > backup with `--all` first.
 
 | Task | Command |
@@ -278,12 +279,12 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
 - **Names** are converted to capitals when writing and have up to 16 characters. `*` and `?` are wildcards. Use `?` for a
   slash in a file name.
 - **Safety:** existing files are not simply overwritten, neither on the PC nor on the drive. `--replace` and `--delete`
-  ask before. Every written file is read back and compared; when replacing, the old file is only deleted after that.
+  ask before, unless `--yes` is given. Every written file is read back and compared; when replacing, the old file is only deleted after that.
 - **Speed:** reading with the fast loader 5 to 6 KB/s, writing 0.7 to 0.9 KB/s. When writing, the DOS of the drive manages
   everything itself. For many files, a complete image with `fdcopy` or `hdcopy` is faster.
 - **`--fast`** (experimental) writes the blocks directly with the fast loader instead of using the DOS of the drive. The data goes to free
-  blocks first and is compared, then the BAM and the directory are written. After an error, `cmdwrite` restores the old state
-  or asks for a Validate. Speed including the comparison: 1.3 to 2.4 KB/s, about two to three times as fast. Date and time of
+  blocks first and is checked with checksums, then the BAM and the directory are written. After an error, `cmdwrite` restores the old state
+  or asks for a Validate. Speed including the check: 1.5 to 3.2 KB/s, about two to four times as fast. Date and time of
   the file stay empty.
 - **Unclosed files** (marked with `*` in the directory) are not deleted by `cmdwrite`. Use the Validate command of the
   DOS, for example `cbmctrl command 13 "V8"` for partition 8. Then wait until the LED of the drive is off. This can take

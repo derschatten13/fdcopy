@@ -11,7 +11,7 @@
 #define ANYDRIVE            /* FD and HD */
 #define FDFORMAT            /* leave out main() of fdcopy.c */
 #include "fdcopy.c"
-#define RVERSION "0.8"
+#define RVERSION "0.9"
 #ifdef CMDWRITE
 #define PROG "cmdwrite"
 #else

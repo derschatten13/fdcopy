@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <string.h>
+#include <stdio.h>
 #define __cdecl
 #define WINAPI
 #define TRUE 1
@@ -32,8 +33,10 @@ static int CreateThread(void*a,int b,DWORD(*f)(void*),void*p,int c,void*d){pthre
 typedef struct{DWORD dwSize;BOOL bVisible;}CONSOLE_CURSOR_INFO;
 #define STD_OUTPUT_HANDLE 0
 #define GetStdHandle(x) ((void)(x),(HANDLE)0)
-#define GetConsoleCursorInfo(h,c) ((void)(h),(c)->bVisible=1,0)
-#define SetConsoleCursorInfo(h,c) (void)(h)
+static int cursor_visible = 1;      /* the cursor must be visible again when the program ends */
+#define GetConsoleCursorInfo(h,c) ((void)(h),(c)->bVisible=cursor_visible,1)
+#define SetConsoleCursorInfo(h,c) ((void)(h),cursor_visible=(c)->bVisible)
+__attribute__((destructor)) static void cursor_check(void) { if (!cursor_visible) { fprintf(stderr, "CURSOR HIDDEN AT THE END\n"); abort(); } }
 #include <sys/stat.h>
 #define CreateDirectoryA(d,x) mkdir(d,0777)
 #define _strnicmp strncasecmp

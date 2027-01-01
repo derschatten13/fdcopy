@@ -29,7 +29,7 @@ static void usage(FILE *f)
 "Usage: fdformat [OPTION]... --type=TYPE DEVICE NAME[,ID]\n"
 "Format a disk in a CMD FD-2000/FD-4000\n"
 "\n"
-"WARNING: all data on the disk is erased WITHOUT asking, unless --ask is given.\n"
+"All data on the disk is erased. If it is already formatted, fdformat asks before.\n"
 "\n"
 "Options:\n"
 "  -h, --help                display this help and exit\n"
@@ -37,7 +37,7 @@ static void usage(FILE *f)
 "  -@, --adapter=plugin:bus  tell OpenCBM which backend plugin and bus to use\n"
 "  -q, --quiet               quiet output, errors only\n"
 "  -t, --type=TYPE           disk type (required), see below\n"
-"  -a, --ask                 ask before formatting\n"
+"  -y, --yes                 do not ask before formatting\n"
 "  -f, --force               do not check the type of the inserted disk\n"
 "  -L, --library=PATH        use this opencbm.dll\n"
 "\n"
@@ -51,12 +51,12 @@ int main(int argc, char **argv)
 {
     static const struct option lo[] = {
         {"help", 0, 0, 'h'}, {"version", 0, 0, 'V'}, {"adapter", 1, 0, '@'}, {"quiet", 0, 0, 'q'},
-        {"type", 1, 0, 't'}, {"ask", 0, 0, 'a'}, {"force", 0, 0, 'f'}, {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
+        {"type", 1, 0, 't'}, {"ask", 0, 0, 'a'}, {"yes", 0, 0, 'y'}, {"force", 0, 0, 'f'}, {"library", 1, 0, 'L'}, {0, 0, 0, 0} };
     const char *dll = NULL, *id; char name[17]; u8 cmd[64]; Part p[32];
     int o, i, type = -1, quiet = 0, force = 0, k, n, f81, len, ok;
 
     if (argc < 2) { usage(stdout); printf("\nThis is a command line tool. Press Enter to exit ..."); fflush(stdout); getchar(); return 2; }
-    while ((o = getopt_long(argc, argv, "hV@:qt:afL:", lo, NULL)) != -1) switch (o) {
+    while ((o = getopt_long(argc, argv, "hV@:qt:ayfL:", lo, NULL)) != -1) switch (o) {
         case 'h': usage(stdout); return 0;
         case 'V': printf("fdformat %s\n", VERSION); return 0;
         case '@': adapter = optarg; break;
@@ -65,7 +65,8 @@ int main(int argc, char **argv)
             for (type = 0; type < NTYPES && _stricmp(optarg, TYPES[type].name); type++) ;
             if (type == NTYPES) die("Unknown type: %s (valid: 81, DD8, DDN, HD8, HDN, ED8, EDN)", optarg);
             break;
-        case 'a': ask = 1; break;
+        case 'a': break;                /* up to 2.21, now the default */
+        case 'y': yes = 1; break;
         case 'f': force = 1; break;
         case 'L': dll = optarg; break;
         default: fprintf(stderr, "Try `fdformat --help' for more information.\n"); return 2;
@@ -97,7 +98,7 @@ int main(int argc, char **argv)
             ntrace = 0, die("Wrong type of disk or wrong format: %s needs %s, but the disk is formatted as %s.\n"
                 "Nothing was changed. If the disk itself is the right type, use --force to reformat it.", TYPES[type].name, kind_name(TYPES[type].kind), kind_name(k));
     }
-    if (!confirm_ok()) { printf("Aborted, nothing changed.\n"); finish(1); }
+    if (stop || (k && !confirm("ALL DATA on this disk will be lost."))) { printf("Aborted, nothing changed.\n"); finish(1); }
     printf("Formatting as %s (%s) ...\n", TYPES[type].name, TYPES[type].text); fflush(stdout);
     len = new_command(cmd, 0, (const u8 *)name, TYPES[type].name);
     format_command(cmd, len);
