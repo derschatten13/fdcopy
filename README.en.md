@@ -291,10 +291,9 @@ These two programs copy single files and work with the **FD-2000, FD-4000 and CM
   some minutes, and the drive does not answer during that time.
 
 **Tested** on a real CMD HD-200 (HD DOS V1.92) with a Native partition: reading, writing, replacing and deleting, also in
-subdirectories. On an FD-4000 (HD disk, Native partition): reading, writing, replacing and deleting.
-`--fast` on both drives with files up to 439 KB: identical content, and a Validate did not change the number of free blocks.
-On an FD-2000 (HD disk with one 1541, 1571, Native and 1581 partition each): reading, writing with and without `--fast`,
-replacing, deleting and Validate, also without errors. For `cmdread` and `cmdwrite`, 1541, 1571 and 1581 partitions of a
+subdirectories. The same on an FD-2000 (HD disk) and an FD-4000 (HD and ED disk), with one 1541, 1571, Native and 1581
+partition each. `--fast` on all three drives with files up to 439 KB: identical content, and a Validate did not change the
+number of free blocks. For `cmdread` and `cmdwrite`, 1541, 1571 and 1581 partitions of a
 CMD HD are only simulated so far.
 
 ## Creating empty images
@@ -338,7 +337,7 @@ write and 78 minutes to compare.
 | `.d81` on a true 1581 disk | written and verified | verified and read (the disk written by the FD-4000), identical to the original image | yes |
 | CMD DD disks (`.d1m`), one Native partition | formatted, read, written and verified (nearly empty disk) | not yet confirmed | yes |
 | `.d81` to 1581 partitions (`-P`) | yes (HD, both partitions) | not yet confirmed | yes |
-| Creating mixed partition layouts (1541, 1571, Native, 1581) | yes (HD), written and verified | yes (HD), written, verified and read, identical to the original image | yes |
+| Creating mixed partition layouts (1541, 1571, Native, 1581) | yes (HD and ED), written and verified | yes (HD), written, verified and read, identical to the original image | yes |
 
 **Practical test:** a game (Metal Dust) loads on real hardware without problems from ED, HD and DD disks written with
 fdcopy.
@@ -350,7 +349,7 @@ Reports are welcome.
 - **Custom layouts:** everything except one large Native partition or only 1581 partitions is created by writing the
   partition table in the system area of the disk directly. The table is checked before and after writing. You may be
   asked to remove and reinsert the disk, so that the drive reads the new table. This works on a real FD-2000 and
-  FD-4000 with HD disks; mixed layouts on ED and DD disks are not yet confirmed. If the partitions on the disk
+  FD-4000 with HD disks and on the FD-4000 with ED disks; mixed layouts on DD disks are not yet confirmed. If the partitions on the disk
   already match, fdcopy writes them without formatting.
 - **System area:** partition contents are copied block by block, but the system area is not. When reading a disk, it
   is rebuilt from the partition list.

@@ -297,10 +297,9 @@ welches Laufwerk angeschlossen ist.
   dauern, und so lange antwortet das Laufwerk nicht.
 
 **Getestet** an einer echten CMD HD-200 (HD-DOS V1.92) mit einer Native-Partition: Lesen, Schreiben, Ersetzen und Löschen,
-auch in Unterverzeichnissen. An einer FD-4000 (HD-Diskette, Native-Partition): Lesen, Schreiben, Ersetzen und Löschen.
-`--fast` an beiden Laufwerken mit Dateien bis 439 KB: Inhalt identisch, und ein Validate änderte die Zahl der freien Blöcke
-nicht. An einer FD-2000 (HD-Diskette mit je einer 1541-, 1571-, Native- und 1581-Partition): Lesen, Schreiben mit und ohne
-`--fast`, Ersetzen, Löschen und Validate, ebenfalls ohne Fehler. 1541-, 1571- und 1581-Partitionen einer CMD HD sind bei
+auch in Unterverzeichnissen. An einer FD-2000 (HD-Diskette) und einer FD-4000 (HD- und ED-Diskette) ebenso, mit je einer
+1541-, 1571-, Native- und 1581-Partition. `--fast` an allen drei Laufwerken mit Dateien bis 439 KB: Inhalt identisch, und ein
+Validate änderte die Zahl der freien Blöcke nicht. 1541-, 1571- und 1581-Partitionen einer CMD HD sind bei
 `cmdread` und `cmdwrite` bisher nur in der Simulation getestet.
 
 ## Leere Images anlegen
@@ -344,7 +343,7 @@ Schreiben und 78 Minuten beim Vergleichen.
 | `.d81` auf einer echten 1581-Diskette | geschrieben und geprüft | geprüft und eingelesen (die in der FD-4000 geschriebene Diskette), identisch mit dem Original-Image | ja |
 | CMD-DD-Disketten (`.d1m`), eine Native-Partition | formatiert, eingelesen, geschrieben und geprüft (fast leere Diskette) | noch nicht bestätigt | ja |
 | `.d81` in 1581-Partitionen (`-P`) | ja (HD, beide Partitionen) | noch nicht bestätigt | ja |
-| Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | ja (HD), geschrieben und geprüft | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
+| Gemischte Partitionen anlegen (1541, 1571, Native, 1581) | ja (HD und ED), geschrieben und geprüft | ja (HD), geschrieben, geprüft und eingelesen, identisch mit dem Original-Image | ja |
 
 **Praxistest:** Ein Spiel (Metal Dust) lädt auf echter Hardware einwandfrei von ED-, HD- und DD-Disketten, die mit
 fdcopy geschrieben wurden.
@@ -356,8 +355,8 @@ Rückmeldungen sind willkommen.
 - **Eigene Aufteilungen:** Alles außer einer großen Native-Partition oder reinen 1581-Partitionen legt fdcopy an,
   indem es die Partitionstabelle im Systembereich der Diskette direkt schreibt. Die Tabelle wird vor und nach dem
   Schreiben geprüft. Eventuell muss die Diskette kurz herausgenommen und wieder eingelegt werden, damit das Laufwerk
-  die neue Tabelle einliest. Das funktioniert an einer echten FD-2000 und FD-4000 mit HD-Disketten, auf ED- und
-  DD-Disketten sind gemischte Aufteilungen noch nicht bestätigt. Passen die Partitionen auf der Diskette schon zum
+  die neue Tabelle einliest. Das funktioniert an einer echten FD-2000 und FD-4000 mit HD-Disketten und an der FD-4000 mit
+  ED-Disketten. Auf DD-Disketten sind gemischte Aufteilungen noch nicht bestätigt. Passen die Partitionen auf der Diskette schon zum
   Image, schreibt fdcopy sie ohne Formatieren.
 - **Systembereich:** Die Inhalte der Partitionen werden Block für Block kopiert, der Systembereich nicht. Beim Einlesen
   wird er aus der Partitionsliste nachgebaut.
