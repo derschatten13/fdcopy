@@ -109,7 +109,7 @@ def main():
 
         def run(*args, prog=None, answer="", yes=True, **env):
             e = dict(os.environ, FAKE_IMG=disk, ASAN_OPTIONS="detect_leaks=0", **{k: str(v) for k, v in env.items()})
-            p = subprocess.run([prog or exe, *([] if prog else ["-n"]), *(["-y"] if yes and prog in (None, fmt) else []), "-L", lib, *args], env=e, input=answer.encode(), stdout=subprocess.PIPE,
+            p = subprocess.run([prog or exe, *([] if prog else ["-n"]), *(["-y"] if yes and prog in (None, fmt) else []), "-L", lib, *args], env=e, input=answer.encode(), stdout=subprocess.PIPE, cwd=tmp,
                                stderr=subprocess.STDOUT, timeout=300)
             return p.returncode, p.stdout.decode("latin-1")
 
