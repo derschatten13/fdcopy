@@ -3,8 +3,9 @@
  * subdirectories, using OpenCBM and a ZoomFloppy. The type of the drive is detected automatically.
  *
  * Normally, all changes are made by the DOS of the drive (OPEN, SCRATCH, RENAME, MD). With --fast, new
- * files are written with the fast loader: first the data to free blocks, which are read back and
- * compared, then the BAM, and finally the directory entry. New files are read back and compared.
+ * files are written with the fast loader: first the data to free blocks, which are checked, then the
+ * BAM, and finally the directory entry. New files are checked again at the end. For these checks, the
+ * drive reads the blocks and sends a CRC-16 for each one. Without --fast, files are read back.
  *
  * This program is free software; you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software Foundation;
@@ -15,7 +16,7 @@
 #define WCH 8               /* channel for writing */
 #define MAXFILES 1000
 
-typedef struct { char *path, name[17], old; int type; u8 *data; long size; } Job;
+typedef struct { char *path, name[17], old; int type; u8 *data; long size; int *bt, *bs; u8 *img; } Job;    /* bt, bs, img: blocks written with --fast */
 static char dos_dir[200]; static Entry *ent; static int nent; static long nfree;
 
 /* "8//DIR/:NAME" */
@@ -197,6 +198,48 @@ static int same_blocks(int t, int s, const u8 *d, int n)        /* read back and
     return memcmp(b, d, n * BLOCK) ? fail("Track %d, sector %d was not written correctly", t, s) : 0;
 }
 
+/* The same for the data of files, but the drive only sends a checksum for each block. If that does
+ * not match, the blocks are read and compared normally, which decides. */
+static long crc_bad;
+static int check_sums(int t, int s, const u8 *d, int n)
+{
+    u8 q[4], st, c[8]; int r, k, bad = 1;
+    q[0] = 4; q[1] = (u8)t; q[2] = (u8)s; q[3] = (u8)n;
+    for (r = 0; r < 2 && bad; r++) {
+        turbo_put(q, 4); turbo_get(&st, 1);
+        if (st > 1) continue;
+        turbo_get(c, 2 * n);
+        for (bad = k = 0; k < n; k++) if (crc16(d + k * BLOCK, BLOCK) != ((unsigned)c[2 * k + 1] << 8 | c[2 * k])) bad = 1;
+    }
+    if (!bad) return 0;
+    if (same_blocks(t, s, d, n) < 0) return -1;
+    crc_bad++;
+    return 0;
+}
+
+static int run(const int *bt, const int *bs, long i, long cnt)   /* number of consecutive blocks from i */
+{ int m; for (m = 1; m < 4 && i + m < cnt && bt[i + m] == bt[i] && bs[i + m] == bs[i] + m; m++) ; return m; }
+
+static void percent(const char *name, const char *what, long done, long all, DWORD *last)
+{
+    if (no_progress || GetTickCount() - *last <= 300) return;
+    *last = GetTickCount(); printf("\r  %-16s  %s %3ld%% ", name, what, done * 100 / all); fflush(stdout);
+}
+
+/* Check a file written by fast_file() in a new session */
+static int fast_verify(const Job *j, const Entry *e)
+{
+    long i, cnt = (j->size + 253) / 254; int m; DWORD last = GetTickCount();
+    if (e->t != j->bt[0] || e->s != j->bs[0] || e->blocks != (cnt & 0xFFFF)) return fail("wrong directory entry");
+    for (i = 0; i < cnt; i += m) {
+        if (stop) return fail("Aborted");
+        m = run(j->bt, j->bs, i, cnt);
+        if (check_sums(j->bt[i], j->bs[i], j->img + i * BLOCK, m) < 0) return -1;
+        percent(j->name, "verifying", i + m, cnt, &last);
+    }
+    return 0;
+}
+
 /* BAM and directory blocks: write and compare, up to 3 times */
 static int put_sure(int t, int s, const u8 *d)
 {
@@ -206,7 +249,7 @@ static int put_sure(int t, int s, const u8 *d)
 }
 
 /* Returns 0, -1 = nothing was changed, or -2 = blocks may be marked as used without a file */
-static int fast_file(const Job *j, const char *pet)
+static int fast_file(Job *j, const char *pet)
 {
     long cnt = (j->size + 253) / 254, i, m, k; int t = 1, s = -1, *bt = malloc(cnt * sizeof(int)), *bs = malloc(cnt * sizeof(int)), pass, rc = -1;
     int et, es, ei = -1, nt = 0, ns = 0, x; u8 *d = calloc(cnt, BLOCK), e[BLOCK], olde[BLOCK], ne[BLOCK]; long guard = 0; DWORD last = GetTickCount();
@@ -234,11 +277,10 @@ static int fast_file(const Job *j, const char *pet)
         memcpy(d + i * BLOCK + 2, j->data + i * 254, l);
     }
     for (pass = 0; pass < 2; pass++) for (i = 0; i < cnt; i += m) {         /* write, then compare */
-        for (m = 1; m < 4 && i + m < cnt && bt[i + m] == bt[i] && bs[i + m] == bs[i] + m; m++) ;
+        m = run(bt, bs, i, cnt);
         if (stop) { fail("Aborted"); goto out; }
-        if ((pass ? same_blocks(bt[i], bs[i], d + i * BLOCK, (int)m) : put_blocks(bt[i], bs[i], d + i * BLOCK, (int)m)) < 0) goto out;
-        if (!no_progress && GetTickCount() - last > 300) {
-            last = GetTickCount(); printf("\r  %-16s  %s %3ld%% ", j->name, pass ? "comparing" : "writing  ", (i + m) * 100 / cnt); fflush(stdout); }
+        if ((pass ? check_sums(bt[i], bs[i], d + i * BLOCK, (int)m) : put_blocks(bt[i], bs[i], d + i * BLOCK, (int)m)) < 0) goto out;
+        percent(j->name, pass ? "checking" : "writing ", i + m, cnt, &last);
     }
     /* From here on, the disk structure changes: first the BAM, then the directory */
     rc = -2;
@@ -269,7 +311,7 @@ undo:
         if (!bad) rc = -1;
     }
 out:
-    free(bt); free(bs); free(d);
+    if (rc) { free(bt); free(bs); free(d); } else { j->bt = bt; j->bs = bs; j->img = d; }
     if (!no_progress) printf("\r%60s\r", "");
     if (rc == -1) memcpy(bam, bam_old, sizeof bam);
     return rc;
@@ -286,6 +328,7 @@ static int verify(int nr, const char *dir, const Job *j, int n, char (*tmp)[17],
         e = find_entry(pet); d = NULL;
         if (!e) fail("not found in the directory");
         else if (!(e->type & 0x80) || (e->type & 15) != j[i].type) fail("wrong file type");
+        else if (j[i].img) { if (fast_verify(&j[i], e) == 0) d = malloc(1); }
         else if ((d = load_file(e, j[i].name, &len)) && (len != j[i].size || memcmp(d, j[i].data, len))) { fail("the contents are different"); free(d); d = NULL; }
         if (!no_progress) printf("\r%60s\r", "");
         if (d) { free(d); printf("  %-16s  verify OK\n", j[i].name); }
@@ -342,7 +385,7 @@ static int do_put(int nr, const char *dir, Job *j, int n, int replace, int fast)
     char (*tmp)[17] = calloc(n, 17), *bad = calloc(n, 1), pet[17], old[17], c[520]; long need = 0; int i, k, rc = 0, olds = 0, full = 0; Entry *e;
     if (!tmp || !bad) die("Out of memory");
     for (i = 0; i < n; i++) for (k = 0; k < i; k++) if (!strcmp(j[i].name, j[k].name)) die("The name %s occurs twice", j[i].name);
-    hd_write = fast; look(nr, dir); nr = part.nr;
+    hd_write = with_crc = fast; look(nr, dir); nr = part.nr;
     for (i = 0; i < n; i++) {
         petscii(j[i].name, strlen(j[i].name), pet); need += (j[i].size + 253) / 254;
         if ((e = find_entry(pet))) {
@@ -374,7 +417,7 @@ static int do_put(int nr, const char *dir, Job *j, int n, int replace, int fast)
             t1 = GetTickCount() - t1;
             printf("  %-16s  written, %.1f KB/s\n", j[i].name, j[i].size / 1.024 / (t1 ? t1 : 1)); fflush(stdout);
         }
-        leave(); hd_write = 0;
+        leave();
     }
     else for (i = 0; i < n; i++) {
         DWORD t1 = GetTickCount();
@@ -386,6 +429,7 @@ static int do_put(int nr, const char *dir, Job *j, int n, int replace, int fast)
     k = stop; stop = 0;
     for (i = 0; i < n && bad[i]; i++) ;
     if (i < n) rc |= verify(nr, dir, j, n, tmp, bad) > 0;
+    if (crc_bad) printf("Note: %ld times, the checksum of the drive was wrong although the data was correct.\n", crc_bad);
     for (i = 0; i < n; i++) if (j[i].old && bad[i]) printf("  %-16s  the old file was kept\n", j[i].name);
     for (i = 0; i < n; i++) if (j[i].old && !bad[i]) {
         petscii(j[i].name, strlen(j[i].name), old);

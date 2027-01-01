@@ -160,6 +160,8 @@ static int s2w(void*h,const unsigned char*d,unsigned n){static int pk;unsigned i
  if(tn>=4&&tb[0]==0){if(tn!=4)abort();tm_=2;to[0]=0;ton=1;tor=0;tn=0;return n;}
  if(tn>=4&&tb[0]==3){static int rk;if(tn!=4||ton!=tor)abort();tn=0;tor=0;ton=1;to[0]=0;for(i=0;i<tb[3];i++){long a;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0||(g("FAKE_BAD")&&a/256==g("FAKE_BAD"))){to[0]=4;return n;}memcpy(to+1+i*256,img+a,256);}
   for(i=0;i<tb[3]*256;i++){v=c1+to[1+i];c1=v&255;c2=(c2+c1+(v>>8))&255;}ton=3+tb[3]*256;to[ton-2]=c1;to[ton-1]=c2;if(g("FAKE_TERR")&&++rk%g("FAKE_TERR")==0)to[5]^=1;return n;}
+ if(tn>=4&&tb[0]==4){static int ck;if(tn!=4||ton!=tor||mem[0x3800+700]==0)abort();tn=0;tor=0;ton=1;to[0]=0;ck++;for(i=0;i<tb[3];i++){long a;int q,w;unsigned x=0xFFFF;cpart[0]=cur;a=addr(0,tb[1],tb[2]+i);if(a<0||(g("FAKE_BAD")&&a/256==g("FAKE_BAD"))){to[0]=4;ton=1;return n;}
+   for(q=0;q<256;q++){x^=(unsigned)img[a+q]<<8;for(w=0;w<8;w++)x=(x<<1^(x&0x8000?0x1021:0))&0xFFFF;}if(g("FAKE_BADCRC")||(g("FAKE_TERR")&&ck%g("FAKE_TERR")==0))x^=4;to[ton++]=x;to[ton++]=x>>8;}return n;}
  k=tb[3];if(k<1||k>4)abort();if(tn<(int)(6+k*256))return n;if(tn!=(int)(6+k*256))abort();tn=0;
  for(i=0;i<k*256;i++){v=c1+tb[4+i];c1=v&255;c2=(c2+c1+(v>>8))&255;}
  if(ton!=tor)abort();ton=1;tor=0;to[0]=(c1!=tb[4+i]||c2!=tb[5+i])?0xF0:0;

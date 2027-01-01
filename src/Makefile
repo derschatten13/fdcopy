@@ -15,7 +15,7 @@ hdcopy.exe: hdcopy.c fdcopy.c turbo_inc.h turbohd_inc.h
 cmdread.exe: cmdread.c fdcopy.c turbo_inc.h turbohd_inc.h
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -static -s -o $@ cmdread.c
 
-cmdwrite.exe: cmdwrite.c cmdread.c fdcopy.c turbo_inc.h turbohd_inc.h
+cmdwrite.exe: cmdwrite.c cmdread.c fdcopy.c turbo_inc.h turbohd_inc.h turbochk_inc.h
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -static -s -o $@ cmdwrite.c
 
 # only needed after changing turbo.s or check.s; requires cc65 and Python 3

@@ -1,8 +1,15 @@
 """Cycle-level simulation of the fast loader: 65C02 drive CPU, IEC bus and ZoomFloppy (needs py65)."""
 import os,random,re,sys
-HDW='hdw' in sys.argv; HD='hd' in sys.argv or HDW; BASE=0x60 if HD else 0; ATNI=2 if HD else 1; JOB=0x20 if HD else 0x28
+import binascii
+CHK='chk' in sys.argv; HDW='hdw' in sys.argv; HD='hd' in sys.argv or HDW; BASE=0x60 if HD else 0; ATNI=2 if HD else 1; JOB=0x20 if HD else 0x28
 PORT,IFR,IER=(0x8000,0x800D,0x800E) if HD else (0x4001,0x400D,0x400E)
 def subprocess_code(b):
+    if CHK:
+        inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbochk_inc.h')).read()
+        code=[int(x) for x in re.search(('hdc' if HD else 'fdc')+r'_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(',')]
+        if HD:
+            for i in re.search(r'hdc_base\[\] = \{([^}]*)\}',inc).group(1).split(','): code[int(i)]|=BASE
+        return bytes(code)
     if HD:
         inc=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src','turbohd_inc.h')).read()
         code=[int(x) for x in re.search(('hdw' if HDW else 'hd')+r'_%d\[\] = \{([^}]*)\}'%b,inc).group(1).split(',')]
@@ -85,6 +92,16 @@ def host():
         c1=c2=0
         for x in e[:-2]: v=c1+x; c1=v&255; c2=(c2+c1+(v>>8))&255
         res.append(('read',n,st,all(disk[t_,s_+i]==bytes(e[i*256:i*256+256]) for i in range(n)),bytes((c1,c2))==bytes(e[-2:]),'%.0f'%(len(e)/(now[0]-t0)*1e6)))
+    if CHK:
+        for n,(t_,s_) in ((4,(1,0)),(1,(50,255)),(3,(7,13))):
+            yield 100
+            for c in (4,t_,s_,n): yield from wb(c)
+            yield 100; st=yield from rb(); e=bytearray(); t0=now[0]
+            for i in range(2*n): e.append((yield from rb()))
+            res.append(('checksum',st==0 and all(e[2*i]|e[2*i+1]<<8==binascii.crc_hqx(disk[t_,s_+i],0xFFFF) for i in range(n)),'%.1f ms/block'%((now[0]-t0)/n/1000)))
+        yield 100
+        for c in (4,99,0,2): yield from wb(c)
+        yield 100; st=yield from rb(); res.append(('checksum',st==4,hex(st)))
     yield 100
     for c in (3,99,0,1): yield from wb(c)
     yield 100; st=yield from rb(); res.append(('read error',hex(st)))
@@ -120,7 +137,7 @@ while m.pc!=0x5000:
     if now[0]>5e6: print('HANGS pc=%04x'%m.pc,res,'P',hex(m.p),'jobs',[hex(mem[JOB+j]) for j in range(31)],'hdr',[mem[0x3b00+i] for i in range(4)],joblog[-6:],'bus',bus.atn,clk(),data(),'x',m.x); sys.exit(1)
 for r in res: print(' ',r)
 print('  end: port',bus.port,'IER',hex(bus.ier),'I flag',bool(m.p&4))
-ok=lambda i:(0xF8<=i<=0xFE and not HD) or 0x100<=i<0x200 or 0x300+B*256<=i<0x700+B*256 or 0x3B00<=i<(0x3B10 if HD else 0x3B06) or JOB+B<=i<JOB+4+B or 0x2800+2*B<=i<0x2808+2*B
+ok=lambda i:(0xF8<=i<=0xFE and not HD) or 0x100<=i<0x200 or 0x300+B*256<=i<0x700+B*256 or (0x3E00 if CHK else 0x3B00)<=i<(0x3E00 if CHK else 0x3B00)+(0x10 if HD else 6) or JOB+B<=i<JOB+4+B or 0x2800+2*B<=i<0x2808+2*B
 print('  foreign memory:',[hex(i) for i in before if before[i]!=mem[i] and not ok(i)])
 foreign=[i for i in before if before[i]!=mem[i] and not ok(i)]
-sys.exit(1 if foreign or bus.port!=0x10|BASE or badbase or m.p&4 or any(r[0]=='refused' and not r[1] or r[0]=='read' and not(r[3] and r[4]) for r in res) or any(r[0] in('echo','write') and r[-1 if r[0]=='write' else 2] is not True for r in res) else 0)
+sys.exit(1 if foreign or bus.port!=0x10|BASE or badbase or m.p&4 or any(r[0]in('refused','checksum') and not r[1] or r[0]=='read' and not(r[3] and r[4]) for r in res) or any(r[0] in('echo','write') and r[-1 if r[0]=='write' else 2] is not True for r in res) else 0)

@@ -75,6 +75,10 @@ static int  (__cdecl *p_s2w)(HANDLE, const u8 *, unsigned);
 #ifdef WITH_HD
 #include "turbohd_inc.h"
 static int hd_write;        /* 1 = load the variant of the fast loader that can write */
+#ifdef CMDWRITE
+#include "turbochk_inc.h"
+static int with_crc;        /* 1 = load the variant that can write and calculate checksums */
+#endif
 #endif
 
 static int turbo = 1;        /* fast loader, disabled by --transfer=original */
@@ -908,10 +912,18 @@ static void turbo_start(void)
 #define T(b) if (tbuf == b) { c = turbo_##b; len = sizeof turbo_##b; }
 #endif
     T(20) else T(16) else T(12) else T(8) else die("Fast loader: unexpected buffer %d", tbuf);
+#ifdef CMDWRITE
+#define K(b) if (with_crc && tbuf == b) { c = HD ? hdc_##b : fdc_##b; len = HD ? sizeof hdc_##b : sizeof fdc_##b; }
+    K(20) K(16) K(12) K(8)
+#endif
 #ifdef WITH_HD
     if (HD) {   /* keep the state of the other two output bits of the serial port */
-        static u8 code[0x300]; u8 port; unsigned i;
+        static u8 code[0x400]; u8 port; unsigned i;
         mem_read(0x8000, &port, 1); memcpy(code, c, len); c = code;
+#ifdef CMDWRITE
+        if (with_crc) for (i = 0; i < sizeof hdc_base / sizeof *hdc_base; i++) code[hdc_base[i]] |= port & 0x60;
+        else
+#endif
         if (hd_write) for (i = 0; i < sizeof hdw_base / sizeof *hdw_base; i++) code[hdw_base[i]] |= port & 0x60;
         else for (i = 0; i < sizeof hd_base / sizeof *hd_base; i++) code[hd_base[i]] |= port & 0x60;
     }

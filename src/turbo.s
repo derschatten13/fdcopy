@@ -1,6 +1,8 @@
 ; Fast loader for CMD FD-2000/4000, "serial 2" protocol of OpenCBM/xum1541.
 ; With HD defined: read-only variant for the CMD HD. It contains no code to write to the disk.
 ; With HD and HDW defined: variant for the CMD HD that can also write.
+; With CHK defined (only used by cmdwrite): additional command 4, which reads blocks and only sends
+; a CRC-16 for each block. It also moves the variables to $3E00.
 ; BASE = state of the other output bits of its serial port (inserted by hdcopy at run time).
 ; BUF = first of four reserved buffers (page 3+BUF, job slot BUF)
 ;
@@ -44,7 +46,11 @@ ifr   = $800D
 ier   = $800E
 jobs  = $20+BUF
 ATNI  = 2              ; ATN is connected to CA1
+.ifdef CHK
+save  = $3E08
+.else
 save  = $3B08
+.endif
 .ifdef HDW
 WRITES = 1
 .else
@@ -66,9 +72,13 @@ chk1  = $FB
 chk2  = $FC
 cnt   = $FD
 stat  = $FE
+.ifdef CHK
+hdr   = $3E00
+.else
 hdr   = $3B00          ; command, track, sector, count
-oldie = $3B04
-code  = $3B05
+.endif
+oldie = hdr+4
+code  = hdr+5
 ; GET and PUT transfer one byte via tmp, unrolled for speed. A is clobbered.
 .macro CLRP
 .ifdef HD
@@ -166,6 +176,12 @@ h:      jsr gbyte
         beq quitj
         cmp #3
         beq read
+.ifdef CHK
+        cmp #4
+        bne nochk
+        jmp check
+nochk:
+.endif
         jsr first
         stz chk1
         stz chk2
@@ -291,6 +307,58 @@ rs:     lda save,x
         sta ier
 noie:   cli
         rts
+.ifdef CHK
+check:  lda #$80                ; read blocks, send the status and a CRC-16 (CCITT) for each block
+        jsr jobn
+        pha
+        jsr sbyte
+        pla
+        cmp #2
+        bcc cok
+        jmp main
+cok:    jsr first
+cblk:   lda #$FF
+        sta chk1                ; low byte
+        sta chk2                ; high byte
+cbyte:  lda (ptr),y             ; CRC without tables, method by Greg Cook
+        eor chk2
+        sta chk2
+        lsr
+        lsr
+        lsr
+        lsr
+        tax
+        asl
+        eor chk1
+        sta chk1
+        txa
+        eor chk2
+        sta chk2
+        asl
+        asl
+        asl
+        tax
+        asl
+        asl
+        eor chk2
+        sta tmp
+        txa
+        rol
+        eor chk1
+        sta chk2
+        lda tmp
+        sta chk1
+        iny
+        bne cbyte
+        lda chk1
+        jsr sbyte
+        lda chk2
+        jsr sbyte
+        inc ptr+1
+        dec cnt
+        bne cblk
+        jmp main
+.endif
 first:  stz ptr
         lda #3+BUF
         sta ptr+1

@@ -586,6 +586,12 @@ def main():
                     if num == 3:
                         steps.append(good())
             steps.append({(1, 0), (1, 1), (3, 1)} <= seen)
+            put(before)                         # checksum method unusable: blocks are compared normally
+            rc, out = run("-F", "-p", str(nr), many[149], "8", prog=writers["cmdwrite"], FAKE_BADCRC=1)
+            steps.append(rc == 0 and "checksum of the drive was wrong" in out and back("cmdread", nr, "") == {**state, "Z149.PRG": content["Z149.PRG"]})
+            put(before)                         # and it does not accept wrong data either
+            rc, out = run("-F", "-p", str(nr), many[149], "8", prog=writers["cmdwrite"], FAKE_BADCRC=1, FAKE_TCORRUPT=1)
+            steps.append(rc == 1 and "NOT WRITTEN" in out and back("cmdread", nr, "") == state)
             if not all(steps):
                 print("fast", nr, steps, out[-600:])
             ok = ok and all(steps)
@@ -620,6 +626,9 @@ def main():
             report("fast loader simulation for the CMD HD, buffer %d" % buf, p.returncode == 0)
             p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf), "hdw"], stdout=subprocess.PIPE)
             report("fast loader simulation for the CMD HD with writing, buffer %d" % buf, p.returncode == 0)
+            for kind in ([], ["hdw"]):
+                p = subprocess.run([sys.executable, os.path.join(here, "sim_turbo.py"), str(buf), "chk", *kind], stdout=subprocess.PIPE)
+                report("fast loader simulation with checksums%s, buffer %d" % (" for the CMD HD" if kind else "", buf), p.returncode == 0)
             p = subprocess.run([sys.executable, os.path.join(here, "sim_check.py"), str(buf)], stdout=subprocess.PIPE)
             report("fast verify simulation, buffer %d" % buf, p.returncode == 0)
     return 1 if failed else 0
