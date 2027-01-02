@@ -1,3 +1,5 @@
+![fdcopy](.github/banner.svg)
+
 # fdcopy
 
 *[Deutsche Anleitung](README.md)*
@@ -14,6 +16,8 @@ Copy disk images to and from **CMD FD-2000 / FD-4000** drives with a **ZoomFlopp
 - Includes **`fdformat`** to format empty disks.
 - Includes **`hdcopy`** to save and write the partitions of a **CMD HD** (experimental).
 - Includes **`cmdread`** and **`cmdwrite`** to copy single files, for FD and HD.
+
+![Output of fdcopy, recorded with the simulated drive from tests/](.github/screenshot.png)
 
 > **Warning:** writing an image replaces the old contents of the disk. All programs ask before they overwrite or delete
 > existing data and only continue after the input `YES`. `--yes` (or `-y`) skips the question, for example in batch files.

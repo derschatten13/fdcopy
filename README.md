@@ -1,3 +1,5 @@
+![fdcopy](.github/banner.svg)
+
 # fdcopy
 
 *[English documentation](README.en.md)*
@@ -14,6 +16,8 @@ Kopiert Diskettenimages auf Laufwerke **CMD FD-2000 / FD-4000** und zurück, mit
 - Enthält **`fdformat`** zum Formatieren leerer Disketten.
 - Enthält **`hdcopy`** zum Sichern und Beschreiben der Partitionen einer **CMD HD** (experimentell).
 - Enthält **`cmdread`** und **`cmdwrite`** zum Kopieren einzelner Dateien, für FD und HD.
+
+![Ausgabe von fdcopy, aufgenommen mit dem simulierten Laufwerk aus tests/](.github/screenshot.png)
 
 > **Achtung:** Beim Schreiben eines Images geht der alte Inhalt der Diskette verloren. Alle Programme fragen nach, bevor
 > sie vorhandene Daten überschreiben oder löschen, und machen nur mit der Eingabe `YES` weiter. Mit `--yes` (oder `-y`)
